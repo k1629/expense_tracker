@@ -683,6 +683,8 @@ function handleUserSignedOut() {
   state.user = null;
   state.expenses = [];
   state.loadingExpenses = false;
+  showAlert(el.authError, "");
+  showAlert(el.authInfo, "");
   el.appView.hidden = true;
   el.authView.hidden = false;
 }
@@ -722,7 +724,11 @@ function bindEvents() {
       await signInWithEmail({ email, password });
       el.signInForm.reset();
     } catch (err) {
-      showAlert(el.authError, formatFirebaseError(err));
+      if (state.user) {
+        showToast(formatFirebaseError(err));
+      } else {
+        showAlert(el.authError, formatFirebaseError(err));
+      }
     } finally {
       el.signInSubmitBtn.disabled = false;
     }
@@ -753,7 +759,11 @@ function bindEvents() {
       await signUpWithEmail({ email, password, displayName, currency });
       el.signUpForm.reset();
     } catch (err) {
-      showAlert(el.authError, formatFirebaseError(err));
+      if (state.user) {
+        showToast(formatFirebaseError(err));
+      } else {
+        showAlert(el.authError, formatFirebaseError(err));
+      }
     } finally {
       el.signUpSubmitBtn.disabled = false;
     }
