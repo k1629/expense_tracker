@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Expense Tracker — Multi-User Category &amp; Trend Ledger</title>
+  <meta name="description" content="Track daily expenses by date and category, visualize category-wise spending trends, and sync securely per user with Firebase.">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div id="setupBanner" class="setup-banner" hidden role="region" aria-label="Firebase setup instructions">
+    <div class="setup-banner__content">
+      <strong>Firebase Setup Required:</strong> Paste your Firebase Web App credentials into
+      <code>js/firebase-config.js</code> and publish <code>firestore.rules</code> to enable multi-user login and cloud storage.
+      See <a href="./README.md" target="_blank" rel="noopener noreferrer">README.md</a> for the 3-minute setup guide.
+    </div>
+  </div>
+
+  <!-- Authentication View -->
+  <main id="authView" class="auth-shell">
+    <section class="auth-card" aria-labelledby="authHeading">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">₹</div>
+        <div>
+          <h1 id="authHeading">Expense Tracker</h1>
+          <p class="muted">Track daily expenses &amp; category trends across your devices</p>
+        </div>
+      </div>
+
+      <div class="tab-bar" role="tablist" aria-label="Authentication mode">
+        <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" id="tabSignIn" data-auth-tab="signin">Sign In</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tabSignUp" data-auth-tab="signup">Create Account</button>
+      </div>
+
+      <div id="authError" class="alert alert--error" role="alert" hidden></div>
+      <div id="authInfo" class="alert alert--info" role="status" hidden></div>
+
+      <!-- Sign In Form -->
+      <form id="signInForm" class="stack-form" novalidate>
+        <div class="field">
+          <label for="signInEmail">Email address</label>
+          <input id="signInEmail" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+        </div>
+        <div class="field">
+          <label for="signInPassword">Password</label>
+          <input id="signInPassword" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password">
+        </div>
+        <div class="form-row-between">
+          <button type="button" id="openResetDialogBtn" class="link-btn">Forgot password?</button>
+        </div>
+        <button type="submit" id="signInSubmitBtn" class="btn btn--primary btn--full">Sign In</button>
+      </form>
+
+      <!-- Sign Up Form -->
+      <form id="signUpForm" class="stack-form" hidden novalidate>
+        <div class="field">
+          <label for="signUpName">Display name</label>
+          <input id="signUpName" name="displayName" type="text" autocomplete="name" required maxlength="80" placeholder="e.g., Sachin Kumar">
+        </div>
+        <div class="field">
+          <label for="signUpEmail">Email address</label>
+          <input id="signUpEmail" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+        </div>
+        <div class="field">
+          <label for="signUpPassword">Password (min 6 characters)</label>
+          <input id="signUpPassword" name="password" type="password" autocomplete="new-password" required minlength="6" placeholder="Create a strong password">
+        </div>
+        <div class="field">
+          <label for="signUpCurrency">Preferred currency</label>
+          <select id="signUpCurrency" name="currency">
+            <option value="INR" selected>INR (₹) — Indian Rupee</option>
+            <option value="USD">USD ($) — US Dollar</option>
+            <option value="EUR">EUR (€) — Euro</option>
+            <option value="GBP">GBP (£) — British Pound</option>
+            <option value="JPY">JPY (¥) — Japanese Yen</option>
+            <option value="CAD">CAD ($) — Canadian Dollar</option>
+            <option value="AUD">AUD ($) — Australian Dollar</option>
+          </select>
+        </div>
+        <button type="submit" id="signUpSubmitBtn" class="btn btn--primary btn--full">Create Account</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Main Dashboard View -->
+  <div id="appView" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar__inner">
+        <div class="topbar__brand">
+          <span class="brand-mark brand-mark--sm" aria-hidden="true">₹</span>
+          <div>
+            <h1 class="topbar__title">Expense Tracker</h1>
+            <p id="userBadge" class="topbar__subtitle">Signed in</p>
+          </div>
+        </div>
+        <div class="topbar__actions">
+          <button type="button" id="themeToggleBtn" class="btn btn--ghost" aria-label="Toggle color theme" title="Toggle light/dark theme">
+            <span id="themeToggleIcon" aria-hidden="true">◐</span>
+            <span class="hide-sm">Theme</span>
+          </button>
+          <button type="button" id="settingsBtn" class="btn btn--ghost">Settings</button>
+          <button type="button" id="signOutBtn" class="btn btn--outline">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <!-- Top Grid: Expense Entry Form + KPI Cards -->
+      <section class="top-grid" aria-label="Add expense and summary metrics">
+        <article class="card entry-card">
+          <div class="card__header">
+            <h2>Add Expense</h2>
+            <button type="button" id="resetDateTodayBtn" class="chip-btn" title="Set date to today">Today</button>
+          </div>
+          <form id="expenseForm" class="expense-form" novalidate>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="expenseDate">Date</label>
+                <input id="expenseDate" name="date" type="date" required>
+              </div>
+              <div class="field">
+                <label for="expenseAmount">Amount (<span id="amountCurrencyLabel">INR</span>)</label>
+                <div class="input-prefix-wrap">
+                  <span id="amountCurrencySymbol" class="input-prefix" aria-hidden="true">₹</span>
+                  <input id="expenseAmount" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="100000000" required placeholder="0.00">
+                </div>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="expenseCategory">Category</label>
+                <select id="expenseCategory" name="category" required></select>
+              </div>
+              <div class="field">
+                <label for="expenseNote">Note (optional)</label>
+                <input id="expenseNote" name="note" type="text" maxlength="120" placeholder="e.g., Groceries, Metro, Coffee">
+              </div>
+            </div>
+
+            <div id="expenseFormError" class="alert alert--error" role="alert" hidden></div>
+
+            <button type="submit" id="saveExpenseBtn" class="btn btn--primary btn--full">Save Expense</button>
+          </form>
+        </article>
+
+        <div class="kpi-grid" aria-label="Spending summary">
+          <article class="card kpi-card">
+            <span id="kpiSelectedLabel" class="kpi-card__label">Selected Date Total</span>
+            <strong id="kpiSelectedTotal" class="kpi-card__value">₹0.00</strong>
+            <span id="kpiSelectedMeta" class="kpi-card__meta">0 transactions</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="kpi-card__label">Today's Spend</span>
+            <strong id="kpiTodayTotal" class="kpi-card__value">₹0.00</strong>
+            <span id="kpiTodayMeta" class="kpi-card__meta">Current local date</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="kpi-card__label">This Month</span>
+            <strong id="kpiMonthTotal" class="kpi-card__value">₹0.00</strong>
+            <span id="kpiMonthMeta" class="kpi-card__meta">Current month</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="kpi-card__label">Top Category</span>
+            <strong id="kpiTopCategory" class="kpi-card__value kpi-card__value--sm">—</strong>
+            <span id="kpiTopCategoryMeta" class="kpi-card__meta">In selected view</span>
+          </article>
+        </div>
+      </section>
+
+      <!-- Filter Bar -->
+      <section class="card filter-bar" aria-label="Date and category filters">
+        <div class="filter-bar__modes" role="group" aria-label="Time period filter">
+          <button type="button" class="pill-btn is-active" data-period="day">Selected Date</button>
+          <button type="button" class="pill-btn" data-period="week">This Week</button>
+          <button type="button" class="pill-btn" data-period="month">This Month</button>
+          <button type="button" class="pill-btn" data-period="6months">Last 6 Months</button>
+          <button type="button" class="pill-btn" data-period="custom">Custom Range</button>
+        </div>
+
+        <div class="filter-bar__controls">
+          <div id="singleDateControl" class="inline-field">
+            <label for="filterDate">Date</label>
+            <input id="filterDate" type="date">
+          </div>
+
+          <div id="customRangeControls" class="inline-range" hidden>
+            <div class="inline-field">
+              <label for="filterStartDate">From</label>
+              <input id="filterStartDate" type="date">
+            </div>
+            <div class="inline-field">
+              <label for="filterEndDate">To</label>
+              <input id="filterEndDate" type="date">
+            </div>
+          </div>
+
+          <div class="inline-field">
+            <label for="filterCategory">Category</label>
+            <select id="filterCategory">
+              <option value="ALL">All Categories</option>
+            </select>
+          </div>
+
+          <button type="button" id="exportCsvBtn" class="btn btn--outline btn--sm">Export CSV</button>
+        </div>
+      </section>
+
+      <!-- Category-Wise Trends Section -->
+      <section class="trends-grid" aria-label="Category-wise expense trends">
+        <article class="card chart-card">
+          <div class="card__header">
+            <div>
+              <h2>Category Breakdown</h2>
+              <p id="breakdownSubtitle" class="muted small-text">Share by category in selected period</p>
+            </div>
+          </div>
+          <div class="breakdown-layout">
+            <div class="chart-wrap chart-wrap--donut">
+              <canvas id="categoryDonutChart" aria-label="Category breakdown doughnut chart"></canvas>
+              <p id="donutEmptyState" class="chart-empty" hidden>No expenses in this period yet.</p>
+            </div>
+            <ul id="categoryBreakdownList" class="breakdown-list" aria-label="Category totals"></ul>
+          </div>
+        </article>
+
+        <article class="card chart-card">
+          <div class="card__header chart-card__header-wrap">
+            <div>
+              <h2>Category-Wise Trends</h2>
+              <p id="trendSubtitle" class="muted small-text">Daily category trend for current month</p>
+            </div>
+            <div class="chart-controls">
+              <div class="segmented" role="group" aria-label="Trend granularity">
+                <button type="button" class="segmented__btn is-active" data-granularity="daily">Daily</button>
+                <button type="button" class="segmented__btn" data-granularity="monthly">Monthly</button>
+              </div>
+              <div class="segmented" role="group" aria-label="Chart style">
+                <button type="button" class="segmented__btn is-active" data-chart-type="line">Line</button>
+                <button type="button" class="segmented__btn" data-chart-type="bar">Stacked Bar</button>
+              </div>
+            </div>
+          </div>
+          <div class="chart-wrap chart-wrap--trend">
+            <canvas id="categoryTrendChart" aria-label="Category-wise spending trend over time"></canvas>
+            <p id="trendEmptyState" class="chart-empty" hidden>Add expenses to view category trends over time.</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- Expense History List -->
+      <section class="card history-card" aria-label="Expense transactions">
+        <div class="card__header">
+          <div>
+            <h2>Expenses</h2>
+            <p id="historySubtitle" class="muted small-text">Showing today's expenses</p>
+          </div>
+          <span id="historyCountBadge" class="count-badge">0 items</span>
+        </div>
+
+        <div id="expenseLoadingState" class="empty-state" hidden>Loading your expenses…</div>
+        <div id="expenseEmptyState" class="empty-state" hidden>
+          No expenses recorded for this selection. Add one above to get started!
+        </div>
+
+        <div class="table-wrap" id="expenseTableWrap" hidden>
+          <table class="expense-table">
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Category</th>
+                <th scope="col">Note</th>
+                <th scope="col" class="num-col">Amount</th>
+                <th scope="col" class="actions-col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="expenseTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Edit Expense Dialog -->
+  <dialog id="editExpenseDialog" class="modal" aria-labelledby="editDialogTitle">
+    <form id="editExpenseForm" class="modal__box" method="dialog" novalidate>
+      <div class="modal__header">
+        <h2 id="editDialogTitle">Edit Expense</h2>
+        <button type="button" class="icon-btn" data-close-dialog="editExpenseDialog" aria-label="Close">✕</button>
+      </div>
+      <input type="hidden" id="editExpenseId">
+      <div class="stack-form">
+        <div class="field">
+          <label for="editExpenseDate">Date</label>
+          <input id="editExpenseDate" type="date" required>
+        </div>
+        <div class="field">
+          <label for="editExpenseAmount">Amount</label>
+          <input id="editExpenseAmount" type="number" inputmode="decimal" step="0.01" min="0.01" max="100000000" required>
+        </div>
+        <div class="field">
+          <label for="editExpenseCategory">Category</label>
+          <select id="editExpenseCategory" required></select>
+        </div>
+        <div class="field">
+          <label for="editExpenseNote">Note (optional)</label>
+          <input id="editExpenseNote" type="text" maxlength="120">
+        </div>
+        <div id="editExpenseError" class="alert alert--error" role="alert" hidden></div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="editExpenseDialog">Cancel</button>
+        <button type="submit" id="editSaveBtn" class="btn btn--primary">Save Changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Delete Confirmation Dialog -->
+  <dialog id="deleteConfirmDialog" class="modal modal--sm" aria-labelledby="deleteDialogTitle">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h2 id="deleteDialogTitle">Delete Expense?</h2>
+        <button type="button" class="icon-btn" data-close-dialog="deleteConfirmDialog" aria-label="Close">✕</button>
+      </div>
+      <p id="deleteConfirmText" class="muted">Are you sure you want to delete this expense? This cannot be undone.</p>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="deleteConfirmDialog">Cancel</button>
+        <button type="button" id="confirmDeleteBtn" class="btn btn--danger">Delete</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- User Settings Dialog -->
+  <dialog id="settingsDialog" class="modal" aria-labelledby="settingsDialogTitle">
+    <form id="settingsForm" class="modal__box" novalidate>
+      <div class="modal__header">
+        <h2 id="settingsDialogTitle">Account &amp; Preferences</h2>
+        <button type="button" class="icon-btn" data-close-dialog="settingsDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="stack-form">
+        <div class="field">
+          <label for="settingsDisplayName">Display name</label>
+          <input id="settingsDisplayName" type="text" maxlength="80" required>
+        </div>
+        <div class="field">
+          <label for="settingsCurrency">Currency</label>
+          <select id="settingsCurrency">
+            <option value="INR">INR (₹) — Indian Rupee</option>
+            <option value="USD">USD ($) — US Dollar</option>
+            <option value="EUR">EUR (€) — Euro</option>
+            <option value="GBP">GBP (£) — British Pound</option>
+            <option value="JPY">JPY (¥) — Japanese Yen</option>
+            <option value="CAD">CAD ($) — Canadian Dollar</option>
+            <option value="AUD">AUD ($) — Australian Dollar</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="newCustomCategoryInput">Custom categories</label>
+          <div class="inline-add">
+            <input id="newCustomCategoryInput" type="text" maxlength="32" placeholder="Add category (e.g., Travel)">
+            <button type="button" id="addCustomCategoryBtn" class="btn btn--outline">Add</button>
+          </div>
+          <ul id="customCategoryList" class="tag-list" aria-label="Custom categories"></ul>
+        </div>
+        <div id="settingsError" class="alert alert--error" role="alert" hidden></div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="settingsDialog">Cancel</button>
+        <button type="submit" id="saveSettingsBtn" class="btn btn--primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Password Reset Dialog -->
+  <dialog id="resetPasswordDialog" class="modal modal--sm" aria-labelledby="resetDialogTitle">
+    <form id="resetPasswordForm" class="modal__box" novalidate>
+      <div class="modal__header">
+        <h2 id="resetDialogTitle">Reset Password</h2>
+        <button type="button" class="icon-btn" data-close-dialog="resetPasswordDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="stack-form">
+        <p class="muted small-text">Enter your account email and we will send you a password reset link.</p>
+        <div class="field">
+          <label for="resetEmailInput">Email address</label>
+          <input id="resetEmailInput" type="email" autocomplete="email" required placeholder="you@example.com">
+        </div>
+        <div id="resetError" class="alert alert--error" role="alert" hidden></div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="resetPasswordDialog">Cancel</button>
+        <button type="submit" id="sendResetBtn" class="btn btn--primary">Send Reset Email</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

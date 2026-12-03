@@ -1,0 +1,166 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (must match authenticated Firebase Auth UID)
+    // Fields:
+    //   - displayName: string (optional, 1 to 80 chars if present)
+    //   - currency: string (required, exactly 3 uppercase ASCII letters e.g. "INR", "USD")
+    //   - customCategories: list of strings (required, max 20 items, each 1 to 32 chars)
+    //   - updatedAt: timestamp (required, must equal request.time on create and update)
+    // Allowed Keys: ['displayName', 'currency', 'customCategories', 'updatedAt']
+    //
+    // Subcollection: expenses (at /users/{userId}/expenses/{expenseId})
+    // Document ID: {expenseId}
+    // Fields:
+    //   - date: string (required, matches ^\d{4}-\d{2}-\d{2}$ local calendar date YYYY-MM-DD)
+    //   - amount: number (required, int or float, > 0 and <= 100000000)
+    //   - category: string (required, 1 to 40 chars, non-empty after trim)
+    //   - note: string (required, 0 to 120 chars)
+    //   - createdAt: timestamp (required, must equal request.time on create; immutable on update)
+    //   - updatedAt: timestamp (required, must equal request.time on create and update)
+    // Allowed Keys: ['date', 'amount', 'category', 'note', 'createdAt', 'updatedAt']
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target userId path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that all required fields exist on the incoming document
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the incoming document contains only allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Ensure immutable fields are not modified during an update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate an optional string field with bounded length
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate a single custom category entry (1 to 32 chars)
+    function isValidCustomCategoryItem(item) {
+      return item is string && item.size() >= 1 && item.size() <= 32;
+    }
+
+    // Validate customCategories list (max 20 items, each a 1 to 32 char string)
+    function isValidCustomCategories(categories) {
+      return categories is list &&
+        categories.size() <= 20 &&
+        (categories.size() <= 0 || isValidCustomCategoryItem(categories[0])) &&
+        (categories.size() <= 1 || isValidCustomCategoryItem(categories[1])) &&
+        (categories.size() <= 2 || isValidCustomCategoryItem(categories[2])) &&
+        (categories.size() <= 3 || isValidCustomCategoryItem(categories[3])) &&
+        (categories.size() <= 4 || isValidCustomCategoryItem(categories[4])) &&
+        (categories.size() <= 5 || isValidCustomCategoryItem(categories[5])) &&
+        (categories.size() <= 6 || isValidCustomCategoryItem(categories[6])) &&
+        (categories.size() <= 7 || isValidCustomCategoryItem(categories[7])) &&
+        (categories.size() <= 8 || isValidCustomCategoryItem(categories[8])) &&
+        (categories.size() <= 9 || isValidCustomCategoryItem(categories[9])) &&
+        (categories.size() <= 10 || isValidCustomCategoryItem(categories[10])) &&
+        (categories.size() <= 11 || isValidCustomCategoryItem(categories[11])) &&
+        (categories.size() <= 12 || isValidCustomCategoryItem(categories[12])) &&
+        (categories.size() <= 13 || isValidCustomCategoryItem(categories[13])) &&
+        (categories.size() <= 14 || isValidCustomCategoryItem(categories[14])) &&
+        (categories.size() <= 15 || isValidCustomCategoryItem(categories[15])) &&
+        (categories.size() <= 16 || isValidCustomCategoryItem(categories[16])) &&
+        (categories.size() <= 17 || isValidCustomCategoryItem(categories[17])) &&
+        (categories.size() <= 18 || isValidCustomCategoryItem(categories[18])) &&
+        (categories.size() <= 19 || isValidCustomCategoryItem(categories[19]));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(data, ['displayName', 'currency', 'customCategories', 'updatedAt']) &&
+        hasRequiredFields(data, ['currency', 'customCategories', 'updatedAt']) &&
+        isValidOptionalString(data, 'displayName', 1, 80) &&
+        data.currency is string &&
+        data.currency.size() == 3 &&
+        data.currency.matches('^[A-Z]{3}$') &&
+        isValidCustomCategories(data.customCategories) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidExpense(data) {
+      return hasOnlyAllowedFields(data, ['date', 'amount', 'category', 'note', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['date', 'amount', 'category', 'note', 'createdAt', 'updatedAt']) &&
+        data.date is string &&
+        data.date.size() == 10 &&
+        data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.amount is number &&
+        data.amount > 0 &&
+        data.amount <= 100000000 &&
+        data.category is string &&
+        data.category.size() >= 1 &&
+        data.category.size() <= 40 &&
+        data.category.trim().size() > 0 &&
+        data.note is string &&
+        data.note.size() >= 0 &&
+        data.note.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profile & settings: strict owner-only access
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      // User expenses subcollection: strict owner-only access
+      match /expenses/{expenseId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidExpense(request.resource.data) &&
+          request.resource.data.createdAt == request.time;
+        allow update: if isOwner(userId) &&
+          isValidExpense(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
