@@ -156,7 +156,7 @@ test("formatCurrency and getCategoryColor return expected values", () => {
   const formatted = formatCurrency(1250.5, "INR");
   assert(formatted.includes("₹") && formatted.includes("1,250.50"), `Expected INR format, got ${formatted}`);
   assert(getCategoryColor("Custom Travel", DEFAULT_CATEGORIES).startsWith("#"), "Deterministic hex color");
-  assertEqual(isFirebaseConfigured(), false, "Placeholder config detected as unconfigured");
+  assertEqual(isFirebaseConfigured(), true, "Firebase config is populated");
 });
 
 const summaryEl = document.getElementById("testSummary");

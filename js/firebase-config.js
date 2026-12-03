@@ -4,12 +4,13 @@
  * from Firebase Console -> Project Settings -> Your apps -> Web app.
  */
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyDkf8_rk9ADomoB2aTwput1VHrFy-Hguuw",
+  authDomain: "expense-tracker-48f2f.firebaseapp.com",
+  projectId: "expense-tracker-48f2f",
+  storageBucket: "expense-tracker-48f2f.firebasestorage.app",
+  messagingSenderId: "587012553309",
+  appId: "1:587012553309:web:a32ae3b462a9323459abb4",
+  measurementId: "G-PYF7YLH1RJ"
 };
 
 export const DEFAULT_CATEGORIES = [
