@@ -1,0 +1,177 @@
+import {
+  DEFAULT_CATEGORIES,
+  getCategoryColor,
+  isFirebaseConfigured
+} from "../js/firebase-config.js";
+import {
+  enumerateDays,
+  enumerateMonths,
+  formatCurrency,
+  getLastNMonthsRange,
+  getMonthRange,
+  getTodayLocalISO,
+  getWeekRange,
+  toLocalISODate
+} from "../js/date-utils.js";
+import {
+  aggregateByCategory,
+  buildCategoryTrendSeries,
+  computeSummaryStats,
+  escapeCsvCell,
+  expensesToCsv,
+  filterExpenses
+} from "../js/analytics.js";
+
+const results = [];
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message || "Assertion failed");
+  }
+}
+
+function assertEqual(actual, expected, message) {
+  if (actual !== expected) {
+    throw new Error(`${message || "Mismatch"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, passed: true });
+  } catch (err) {
+    results.push({ name, passed: false, error: err.message });
+  }
+}
+
+test("toLocalISODate formats local calendar date without UTC shift", () => {
+  const localLateNight = new Date(2026, 11, 3, 23, 45, 0);
+  assertEqual(toLocalISODate(localLateNight), "2026-12-03", "Local date should remain Dec 03");
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(getTodayLocalISO()), "Today ISO matches YYYY-MM-DD");
+});
+
+test("getWeekRange computes Monday-to-Sunday range", () => {
+  const { start, end } = getWeekRange("2026-12-03"); // Thursday
+  assertEqual(start, "2026-11-30", "Monday start");
+  assertEqual(end, "2026-12-06", "Sunday end");
+});
+
+test("getMonthRange and getLastNMonthsRange compute accurate bounds", () => {
+  const month = getMonthRange("2026-02-14");
+  assertEqual(month.start, "2026-02-01", "Feb start");
+  assertEqual(month.end, "2026-02-28", "Feb non-leap end");
+  assertEqual(month.monthPrefix, "2026-02", "Month prefix");
+
+  const sixMonths = getLastNMonthsRange("2026-12-03", 6);
+  assertEqual(sixMonths.start, "2026-07-01", "6 months start");
+  assertEqual(sixMonths.end, "2026-12-31", "6 months end");
+});
+
+test("enumerateDays and enumerateMonths cover full inclusive intervals", () => {
+  assertEqual(enumerateDays("2026-11-29", "2026-12-02").length, 4, "4 days across month boundary");
+  const months = enumerateMonths("2026-10-15", "2027-01-05");
+  assertEqual(months.join(","), "2026-10,2026-11,2026-12,2027-01", "Months across year boundary");
+});
+
+test("filterExpenses filters by date range and category and sorts newest first", () => {
+  const sample = [
+    { id: "1", date: "2026-12-01", amount: 120, category: "Food & Dining", createdAtMs: 10 },
+    { id: "2", date: "2026-12-03", amount: 250, category: "Transport", createdAtMs: 20 },
+    { id: "3", date: "2026-12-03", amount: 500, category: "Food & Dining", createdAtMs: 30 },
+    { id: "4", date: "2026-11-25", amount: 900, category: "Shopping", createdAtMs: 40 }
+  ];
+
+  const decOnly = filterExpenses(sample, { startDate: "2026-12-01", endDate: "2026-12-31" });
+  assertEqual(decOnly.length, 3, "3 December expenses");
+  assertEqual(decOnly[0].id, "3", "Newest expense on Dec 03 first");
+
+  const foodDec = filterExpenses(sample, {
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    category: "Food & Dining"
+  });
+  assertEqual(foodDec.length, 2, "2 Food expenses in December");
+});
+
+test("aggregateByCategory calculates totals, counts, and percentages", () => {
+  const sample = [
+    { date: "2026-12-03", amount: 300, category: "Food & Dining" },
+    { date: "2026-12-03", amount: 100, category: "Transport" },
+    { date: "2026-12-02", amount: 100, category: "Food & Dining" }
+  ];
+  const agg = aggregateByCategory(sample, DEFAULT_CATEGORIES);
+  assertEqual(agg.length, 2, "2 categories");
+  assertEqual(agg[0].category, "Food & Dining", "Highest spend first");
+  assertEqual(agg[0].total, 400, "Food total");
+  assertEqual(agg[0].count, 2, "Food count");
+  assertEqual(Math.round(agg[0].percentage), 80, "Food percentage");
+  assertEqual(agg[1].total, 100, "Transport total");
+});
+
+test("computeSummaryStats calculates selected, today, month, and top category", () => {
+  const all = [
+    { date: "2026-12-03", amount: 200, category: "Food & Dining" },
+    { date: "2026-12-03", amount: 50, category: "Transport" },
+    { date: "2026-12-01", amount: 1000, category: "Bills & Utilities" },
+    { date: "2026-11-28", amount: 400, category: "Shopping" }
+  ];
+  const todayOnly = filterExpenses(all, { startDate: "2026-12-03", endDate: "2026-12-03" });
+  const stats = computeSummaryStats(all, todayOnly, "2026-12-03", DEFAULT_CATEGORIES);
+
+  assertEqual(stats.selectedTotal, 250, "Selected today total");
+  assertEqual(stats.todayTotal, 250, "Today total");
+  assertEqual(stats.monthTotal, 1250, "December total");
+  assertEqual(stats.topCategory.category, "Food & Dining", "Top category in selected view");
+});
+
+test("buildCategoryTrendSeries builds aligned daily and monthly series per category", () => {
+  const all = [
+    { date: "2026-11-10", amount: 150, category: "Food & Dining" },
+    { date: "2026-12-01", amount: 200, category: "Food & Dining" },
+    { date: "2026-12-03", amount: 90, category: "Transport" }
+  ];
+
+  const daily = buildCategoryTrendSeries(all, "daily", "2026-12-01", "2026-12-03", DEFAULT_CATEGORIES);
+  assertEqual(daily.buckets.length, 3, "3 daily buckets");
+  assertEqual(daily.datasets.length, 2, "2 active categories");
+  const foodDaily = daily.datasets.find((d) => d.label === "Food & Dining");
+  assertEqual(foodDaily.data.join(","), "200,0,0", "Food daily values aligned");
+
+  const monthly = buildCategoryTrendSeries(all, "monthly", "2026-11-01", "2026-12-31", DEFAULT_CATEGORIES);
+  assertEqual(monthly.buckets.length, 2, "2 monthly buckets");
+  const foodMonthly = monthly.datasets.find((d) => d.label === "Food & Dining");
+  assertEqual(foodMonthly.data.join(","), "150,200", "Food monthly totals aligned");
+});
+
+test("escapeCsvCell neutralizes spreadsheet formula injection", () => {
+  assertEqual(escapeCsvCell("=CMD()"), "'=CMD()", "Prefix = neutralized");
+  assertEqual(escapeCsvCell("+123"), "'+123", "Prefix + neutralized");
+  assertEqual(escapeCsvCell('Coffee, "Hot"'), '"Coffee, ""Hot"""', "Quotes and commas escaped");
+  const csv = expensesToCsv([{ date: "2026-12-03", category: "Food", amount: 50, note: "Tea" }], "INR");
+  assert(csv.includes("Amount (INR)") && csv.includes("50.00"), "CSV includes header and row");
+});
+
+test("formatCurrency and getCategoryColor return expected values", () => {
+  const formatted = formatCurrency(1250.5, "INR");
+  assert(formatted.includes("₹") && formatted.includes("1,250.50"), `Expected INR format, got ${formatted}`);
+  assert(getCategoryColor("Custom Travel", DEFAULT_CATEGORIES).startsWith("#"), "Deterministic hex color");
+  assertEqual(isFirebaseConfigured(), false, "Placeholder config detected as unconfigured");
+});
+
+const summaryEl = document.getElementById("testSummary");
+const listEl = document.getElementById("testResults");
+const passedCount = results.filter((r) => r.passed).length;
+const failedCount = results.length - passedCount;
+
+summaryEl.textContent = `${passedCount}/${results.length} tests passed (${failedCount} failed)`;
+summaryEl.className = `summary ${failedCount === 0 ? "pass" : "fail"}`;
+
+for (const res of results) {
+  const li = document.createElement("li");
+  li.className = res.passed ? "pass" : "fail";
+  li.textContent = res.passed ? `PASS: ${res.name}` : `FAIL: ${res.name} — ${res.error}`;
+  listEl.appendChild(li);
+}
+
+window.__TEST_RESULTS__ = { total: results.length, passed: passedCount, failed: failedCount, results };
