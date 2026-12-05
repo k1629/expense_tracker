@@ -37,6 +37,7 @@ import {
 import { renderCategoryDonutChart, renderCategoryTrendChart } from "./charts.js";
 
 const THEME_STORAGE_KEY = "expense_tracker_theme";
+const IOS_TIP_DISMISSED_KEY = "expense_tracker_ios_tip_dismissed";
 
 const state = {
   user: null,
@@ -56,6 +57,7 @@ const state = {
   trendGranularity: "daily", // "daily" | "monthly"
   trendChartType: "line", // "line" | "bar"
   pendingDeleteId: null,
+  deferredInstallPrompt: null,
   unsubProfile: null,
   unsubExpenses: null
 };
@@ -79,8 +81,12 @@ const el = {
   authError: document.getElementById("authError"),
   authInfo: document.getElementById("authInfo"),
   openResetDialogBtn: document.getElementById("openResetDialogBtn"),
+  authInstallBtn: document.getElementById("authInstallBtn"),
+  iosInstallTip: document.getElementById("iosInstallTip"),
+  dismissIosTipBtn: document.getElementById("dismissIosTipBtn"),
 
   userBadge: document.getElementById("userBadge"),
+  installAppBtn: document.getElementById("installAppBtn"),
   themeToggleBtn: document.getElementById("themeToggleBtn"),
   settingsBtn: document.getElementById("settingsBtn"),
   signOutBtn: document.getElementById("signOutBtn"),
@@ -400,9 +406,11 @@ function renderExpenseTable(filtered, allCategories, currency) {
     const tr = document.createElement("tr");
 
     const dateTd = document.createElement("td");
+    dateTd.dataset.label = "Date";
     dateTd.textContent = formatDisplayDate(item.date);
 
     const catTd = document.createElement("td");
+    catTd.dataset.label = "Category";
     const catPill = document.createElement("span");
     catPill.className = "cat-pill";
     const dot = document.createElement("span");
@@ -414,14 +422,17 @@ function renderExpenseTable(filtered, allCategories, currency) {
     catTd.appendChild(catPill);
 
     const noteTd = document.createElement("td");
+    noteTd.dataset.label = "Note";
     noteTd.className = item.note ? "" : "muted";
     noteTd.textContent = item.note || "—";
 
     const amountTd = document.createElement("td");
+    amountTd.dataset.label = "Amount";
     amountTd.className = "num-col";
     amountTd.textContent = formatCurrency(item.amount, currency);
 
     const actionsTd = document.createElement("td");
+    actionsTd.dataset.label = "Actions";
     actionsTd.className = "actions-col";
     const actionWrap = document.createElement("div");
     actionWrap.className = "row-actions";
@@ -1010,10 +1021,64 @@ function bindEvents() {
       if (dialog && dialog.open) dialog.close();
     });
   });
+
+  const handleInstallClick = async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    const choice = await state.deferredInstallPrompt.userChoice;
+    state.deferredInstallPrompt = null;
+    el.installAppBtn.hidden = true;
+    el.authInstallBtn.hidden = true;
+    if (choice && choice.outcome === "accepted") {
+      showToast("Installing Expense Tracker…");
+    }
+  };
+
+  if (el.installAppBtn) el.installAppBtn.addEventListener("click", handleInstallClick);
+  if (el.authInstallBtn) el.authInstallBtn.addEventListener("click", handleInstallClick);
+
+  if (el.dismissIosTipBtn) {
+    el.dismissIosTipBtn.addEventListener("click", () => {
+      el.iosInstallTip.hidden = true;
+      window.localStorage.setItem(IOS_TIP_DISMISSED_KEY, "1");
+    });
+  }
+}
+
+function setupPwaSupport() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    if (el.installAppBtn) el.installAppBtn.hidden = false;
+    if (el.authInstallBtn) el.authInstallBtn.hidden = false;
+  });
+
+  window.addEventListener("appinstalled", () => {
+    state.deferredInstallPrompt = null;
+    if (el.installAppBtn) el.installAppBtn.hidden = true;
+    if (el.authInstallBtn) el.authInstallBtn.hidden = true;
+    if (el.iosInstallTip) el.iosInstallTip.hidden = true;
+    showToast("Expense Tracker installed on your device");
+  });
+
+  const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+  const dismissed = window.localStorage.getItem(IOS_TIP_DISMISSED_KEY) === "1";
+
+  if (isIos && !isStandalone && !dismissed && el.iosInstallTip) {
+    el.iosInstallTip.hidden = false;
+  }
 }
 
 async function init() {
   applySavedTheme();
+  setupPwaSupport();
   const todayISO = getTodayLocalISO();
   el.expenseDate.value = todayISO;
   el.filterDate.value = todayISO;

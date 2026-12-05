@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Expense Tracker — Multi-User Category &amp; Trend Ledger</title>
   <meta name="description" content="Track daily expenses by date and category, visualize category-wise spending trends, and sync securely per user with Firebase.">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Expenses">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
@@ -79,6 +87,15 @@
         </div>
         <button type="submit" id="signUpSubmitBtn" class="btn btn--primary btn--full">Create Account</button>
       </form>
+
+      <button type="button" id="authInstallBtn" class="btn btn--outline btn--full" hidden>
+        Install App on Phone
+      </button>
+
+      <div id="iosInstallTip" class="ios-install-tip" hidden>
+        <span>To install on iPhone: tap <strong>Share</strong> then <strong>Add to Home Screen</strong>.</span>
+        <button type="button" id="dismissIosTipBtn" class="icon-btn" aria-label="Dismiss install tip">✕</button>
+      </div>
     </section>
   </main>
 
@@ -94,6 +111,7 @@
           </div>
         </div>
         <div class="topbar__actions">
+          <button type="button" id="installAppBtn" class="btn btn--primary btn--sm" hidden>Install App</button>
           <button type="button" id="themeToggleBtn" class="btn btn--ghost" aria-label="Toggle color theme" title="Toggle light/dark theme">
             <span id="themeToggleIcon" aria-hidden="true">◐</span>
             <span class="hide-sm">Theme</span>

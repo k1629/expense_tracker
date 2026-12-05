@@ -57,3 +57,13 @@ Then open:
 4. Select branch **`main`** and folder **`/ (root)`**, then click **Save**.
 5. Wait ~1–2 minutes for GitHub Pages to publish your live URL (`https://<your-username>.github.io/<repo-name>/`).
 6. Confirm `<your-username>.github.io` is added in **Firebase Console → Authentication → Settings → Authorized domains**.
+
+---
+
+## 4. Install as a Phone App (PWA)
+
+Once hosted on GitHub Pages (HTTPS), you can install Expense Tracker directly on your phone without an app store:
+
+- **Android (Chrome / Edge / Samsung Internet)**: Open your live GitHub Pages URL, tap **Install App** (or browser menu **⋮ → Add to Home screen / Install app**).
+- **iPhone / iPad (Safari)**: Open your live GitHub Pages URL, tap **Share** (`↑`), then select **Add to Home Screen**.
+

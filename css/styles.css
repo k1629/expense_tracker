@@ -75,6 +75,8 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -307,12 +309,24 @@ button:focus-visible {
   color: var(--info-text);
 }
 
+.ios-install-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  background: var(--info-bg);
+  color: var(--info-text);
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+}
+
 /* Auth Shell */
 .auth-shell {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 1.5rem 1rem;
+  padding: calc(1.5rem + env(safe-area-inset-top)) 1rem calc(1.5rem + env(safe-area-inset-bottom));
 }
 
 .auth-card {
@@ -414,7 +428,7 @@ button:focus-visible {
 .topbar__inner {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0.78rem 1.25rem;
+  padding: calc(0.78rem + env(safe-area-inset-top)) calc(1.25rem + env(safe-area-inset-right)) 0.78rem calc(1.25rem + env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -905,13 +919,36 @@ dialog.modal::backdrop {
 
 @media (max-width: 640px) {
   .dashboard {
-    padding: 0.85rem;
+    padding: 0.85rem 0.85rem calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .btn,
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="date"],
+  select,
+  .pill-btn {
+    min-height: 44px;
   }
 
   .form-grid-2,
-  .kpi-grid,
   .breakdown-layout {
     grid-template-columns: 1fr;
+  }
+
+  .kpi-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.65rem;
+  }
+
+  .kpi-card {
+    padding: 0.9rem;
+  }
+
+  .kpi-card__value {
+    font-size: 1.22rem;
   }
 
   .hide-sm {
@@ -926,5 +963,50 @@ dialog.modal::backdrop {
   .inline-field input,
   .inline-field select {
     flex: 1;
+  }
+
+  .expense-table thead {
+    display: none;
+  }
+
+  .expense-table,
+  .expense-table tbody,
+  .expense-table tr,
+  .expense-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .expense-table tr {
+    background: var(--surface-muted);
+    border-radius: var(--radius-sm);
+    padding: 0.65rem 0.8rem;
+    margin-bottom: 0.65rem;
+  }
+
+  .expense-table td {
+    border-bottom: none;
+    padding: 0.28rem 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    text-align: right !important;
+  }
+
+  .expense-table td::before {
+    content: attr(data-label);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-muted);
+    text-align: left;
+  }
+
+  .expense-table td.actions-col {
+    padding-top: 0.45rem;
+    margin-top: 0.2rem;
+    border-top: 1px solid var(--border);
   }
 }
