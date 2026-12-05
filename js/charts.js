@@ -1,16 +1,36 @@
 import { formatCurrency } from "./date-utils.js";
 
-const CHART_JS_CDN = "https://cdn.jsdelivr.net/npm/chart.js@4.4.8/+esm";
+const CHART_JS_CDN = "https://cdn.jsdelivr.net/npm/chart.js@4.4.8/auto/+esm";
 
 let chartModulePromise = null;
 let donutChartInstance = null;
 let trendChartInstance = null;
+let donutRenderSeq = 0;
+let trendRenderSeq = 0;
 
 async function loadChartJs() {
   if (!chartModulePromise) {
-    chartModulePromise = import(CHART_JS_CDN).then((mod) => mod.default || mod.Chart || mod);
+    chartModulePromise = import(CHART_JS_CDN).then((mod) => {
+      const Chart = mod.default || mod.Chart || mod;
+      if (mod.registerables && typeof Chart.register === "function") {
+        Chart.register(...mod.registerables);
+      }
+      return Chart;
+    });
   }
   return chartModulePromise;
+}
+
+function destroyCanvasChart(Chart, canvas, currentInstance) {
+  if (currentInstance) {
+    currentInstance.destroy();
+  }
+  if (Chart && typeof Chart.getChart === "function") {
+    const existing = Chart.getChart(canvas);
+    if (existing) {
+      existing.destroy();
+    }
+  }
 }
 
 function getThemeColors() {
@@ -28,6 +48,7 @@ function getThemeColors() {
  */
 export async function renderCategoryDonutChart(canvas, categoryAggregates, currency) {
   if (!canvas) return;
+  const seq = ++donutRenderSeq;
   if (donutChartInstance) {
     donutChartInstance.destroy();
     donutChartInstance = null;
@@ -40,6 +61,9 @@ export async function renderCategoryDonutChart(canvas, categoryAggregates, curre
   } catch {
     return;
   }
+  if (seq !== donutRenderSeq) return;
+  destroyCanvasChart(Chart, canvas, donutChartInstance);
+  donutChartInstance = null;
 
   const theme = getThemeColors();
   donutChartInstance = new Chart(canvas, {
@@ -84,6 +108,7 @@ export async function renderCategoryDonutChart(canvas, categoryAggregates, curre
  */
 export async function renderCategoryTrendChart(canvas, trendSeries, chartType, currency) {
   if (!canvas) return;
+  const seq = ++trendRenderSeq;
   if (trendChartInstance) {
     trendChartInstance.destroy();
     trendChartInstance = null;
@@ -96,6 +121,9 @@ export async function renderCategoryTrendChart(canvas, trendSeries, chartType, c
   } catch {
     return;
   }
+  if (seq !== trendRenderSeq) return;
+  destroyCanvasChart(Chart, canvas, trendChartInstance);
+  trendChartInstance = null;
 
   const theme = getThemeColors();
   const isStackedBar = chartType === "bar";
