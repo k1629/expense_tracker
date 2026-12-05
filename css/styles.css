@@ -439,6 +439,13 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar__brand > div {
+  min-width: 0;
+  flex: 1;
 }
 
 .topbar__title {
@@ -449,12 +456,16 @@ button:focus-visible {
 .topbar__subtitle {
   font-size: 0.8rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar__actions {
   display: flex;
   align-items: center;
   gap: 0.45rem;
+  flex-shrink: 0;
 }
 
 .dashboard {
@@ -473,6 +484,8 @@ button:focus-visible {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 1.2rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card__header {
@@ -614,6 +627,11 @@ button:focus-visible {
   gap: 1.15rem;
 }
 
+.trends-grid > *,
+.top-grid > * {
+  min-width: 0;
+}
+
 .chart-card__header-wrap {
   flex-wrap: wrap;
 }
@@ -659,6 +677,9 @@ button:focus-visible {
 .chart-wrap {
   position: relative;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .chart-wrap--donut {
@@ -918,6 +939,21 @@ dialog.modal::backdrop {
 }
 
 @media (max-width: 640px) {
+  .topbar__inner {
+    padding: calc(0.65rem + env(safe-area-inset-top)) calc(0.85rem + env(safe-area-inset-right)) 0.65rem calc(0.85rem + env(safe-area-inset-left));
+    gap: 0.5rem;
+  }
+
+  .topbar__actions {
+    gap: 0.25rem;
+  }
+
+  .topbar__actions .btn {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.82rem;
+    min-height: 40px;
+  }
+
   .dashboard {
     padding: 0.85rem 0.85rem calc(1.25rem + env(safe-area-inset-bottom));
   }
