@@ -1,10 +1,24 @@
-import { getCategoryColor } from "./firebase-config.js";
+import { getCategoryColor, isSettlementCategory } from "./firebase-config.js";
 import {
   enumerateDays,
   enumerateMonths,
   formatMonthLabel,
   formatShortDay
 } from "./date-utils.js";
+
+/**
+ * Returns true when a transaction is a bill settlement / internal transfer
+ * (e.g. paying a Credit Card Bill) and must be excluded from spending totals
+ * so it does not double-count underlying credit card purchases.
+ * @param {object} item
+ * @returns {boolean}
+ */
+export function isExcludedFromSpendTotals(item) {
+  if (!item) return false;
+  if (item.entryType === "transfer") return true;
+  if (item.entryType === "expense") return false;
+  return isSettlementCategory(item.category);
+}
 
 /**
  * Filters expenses by inclusive date range and optional category.
@@ -28,15 +42,18 @@ export function filterExpenses(expenses, { startDate, endDate, category = "ALL" 
 
 /**
  * Aggregates expenses by category, sorted descending by total spend.
+ * Excludes bill-settlement / transfer entries by default to prevent double counting.
  * @param {Array<object>} expenses
  * @param {string[]} [allCategories]
+ * @param {{ includeTransfers?: boolean }} [options]
  * @returns {Array<{ category: string, total: number, count: number, percentage: number, color: string }>}
  */
-export function aggregateByCategory(expenses, allCategories = []) {
+export function aggregateByCategory(expenses, allCategories = [], { includeTransfers = false } = {}) {
   const map = new Map();
   let grandTotal = 0;
 
   for (const item of expenses) {
+    if (!includeTransfers && isExcludedFromSpendTotals(item)) continue;
     const amount = Number(item.amount) || 0;
     grandTotal += amount;
     const prev = map.get(item.category) || { category: item.category, total: 0, count: 0 };
@@ -57,6 +74,8 @@ export function aggregateByCategory(expenses, allCategories = []) {
 
 /**
  * Computes summary KPI totals across the selected view, today, and current month.
+ * Bill settlements / transfers (e.g. Credit Card Bills) are excluded from spend totals
+ * and tracked separately in settlementTotal / settlementCount.
  * @param {Array<object>} allExpenses
  * @param {Array<object>} filteredExpenses
  * @param {string} todayISO
@@ -68,8 +87,10 @@ export function computeSummaryStats(allExpenses, filteredExpenses, todayISO, all
   let todayCount = 0;
   let monthTotal = 0;
   let monthCount = 0;
+  let monthCreditCardTotal = 0;
 
   for (const item of allExpenses) {
+    if (isExcludedFromSpendTotals(item)) continue;
     const amount = Number(item.amount) || 0;
     if (item.date === todayISO) {
       todayTotal += amount;
@@ -78,20 +99,40 @@ export function computeSummaryStats(allExpenses, filteredExpenses, todayISO, all
     if (item.date.startsWith(monthPrefix)) {
       monthTotal += amount;
       monthCount += 1;
+      if (item.paymentMethod === "credit_card") {
+        monthCreditCardTotal += amount;
+      }
     }
   }
 
-  const selectedTotal = filteredExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  let selectedTotal = 0;
+  let selectedCount = 0;
+  let settlementTotal = 0;
+  let settlementCount = 0;
+  for (const item of filteredExpenses) {
+    const amount = Number(item.amount) || 0;
+    if (isExcludedFromSpendTotals(item)) {
+      settlementTotal += amount;
+      settlementCount += 1;
+    } else {
+      selectedTotal += amount;
+      selectedCount += 1;
+    }
+  }
+
   const categories = aggregateByCategory(filteredExpenses, allCategories);
   const topCategory = categories.length > 0 ? categories[0] : null;
 
   return {
     selectedTotal: Math.round(selectedTotal * 100) / 100,
-    selectedCount: filteredExpenses.length,
+    selectedCount,
+    settlementTotal: Math.round(settlementTotal * 100) / 100,
+    settlementCount,
     todayTotal: Math.round(todayTotal * 100) / 100,
     todayCount,
     monthTotal: Math.round(monthTotal * 100) / 100,
     monthCount,
+    monthCreditCardTotal: Math.round(monthCreditCardTotal * 100) / 100,
     topCategory
   };
 }
@@ -110,7 +151,8 @@ export function buildCategoryTrendSeries(
   granularity,
   startISO,
   endISO,
-  allCategories = []
+  allCategories = [],
+  { includeTransfers = false } = {}
 ) {
   const buckets =
     granularity === "monthly"
@@ -125,6 +167,7 @@ export function buildCategoryTrendSeries(
   const categoryTotals = new Map();
 
   for (const item of expenses) {
+    if (!includeTransfers && isExcludedFromSpendTotals(item)) continue;
     if (item.date < startISO || item.date > endISO) continue;
     const key = granularity === "monthly" ? item.date.slice(0, 7) : item.date;
     const idx = bucketIndex.get(key);
@@ -184,11 +227,27 @@ export function escapeCsvCell(value) {
  * @returns {string}
  */
 export function expensesToCsv(expenses, currency = "INR") {
-  const header = ["Date", "Category", `Amount (${currency})`, "Note"].map(escapeCsvCell).join(",");
-  const rows = expenses.map((item) =>
-    [item.date, item.category, Number(item.amount).toFixed(2), item.note || ""]
+  const header = [
+    "Date",
+    "Category",
+    "Type",
+    "Payment Method",
+    `Amount (${currency})`,
+    "Note"
+  ].map(escapeCsvCell).join(",");
+  const rows = expenses.map((item) => {
+    const typeLabel = isExcludedFromSpendTotals(item) ? "Bill Settlement (Excluded)" : "Expense";
+    const methodLabel = item.paymentMethod === "credit_card" ? "Credit Card" : "Cash / Bank";
+    return [
+      item.date,
+      item.category,
+      typeLabel,
+      methodLabel,
+      Number(item.amount).toFixed(2),
+      item.note || ""
+    ]
       .map(escapeCsvCell)
-      .join(",")
-  );
+      .join(",");
+  });
   return [header, ...rows].join("\r\n");
 }

@@ -175,6 +175,8 @@ export async function subscribeExpenses(uid, onData, onError) {
           amount: Number(data.amount) || 0,
           category: data.category,
           note: data.note || "",
+          entryType: data.entryType === "transfer" ? "transfer" : "expense",
+          paymentMethod: data.paymentMethod === "credit_card" ? "credit_card" : "cash_bank",
           createdAtMs
         };
       });
@@ -184,7 +186,10 @@ export async function subscribeExpenses(uid, onData, onError) {
   );
 }
 
-export async function addExpense(uid, { date, amount, category, note }) {
+export async function addExpense(
+  uid,
+  { date, amount, category, note, entryType = "expense", paymentMethod = "cash_bank" }
+) {
   const { db, firestoreMod } = await ensureFirebase();
   const expensesRef = firestoreMod.collection(db, "users", uid, "expenses");
   const nowTs = firestoreMod.serverTimestamp();
@@ -193,12 +198,18 @@ export async function addExpense(uid, { date, amount, category, note }) {
     amount: Math.round(Number(amount) * 100) / 100,
     category: category.trim().slice(0, 40),
     note: (note || "").trim().slice(0, 120),
+    entryType: entryType === "transfer" ? "transfer" : "expense",
+    paymentMethod: paymentMethod === "credit_card" ? "credit_card" : "cash_bank",
     createdAt: nowTs,
     updatedAt: nowTs
   });
 }
 
-export async function updateExpense(uid, expenseId, { date, amount, category, note }) {
+export async function updateExpense(
+  uid,
+  expenseId,
+  { date, amount, category, note, entryType = "expense", paymentMethod = "cash_bank" }
+) {
   const { db, firestoreMod } = await ensureFirebase();
   const docRef = firestoreMod.doc(db, "users", uid, "expenses", expenseId);
   await firestoreMod.updateDoc(docRef, {
@@ -206,6 +217,8 @@ export async function updateExpense(uid, expenseId, { date, amount, category, no
     amount: Math.round(Number(amount) * 100) / 100,
     category: category.trim().slice(0, 40),
     note: (note || "").trim().slice(0, 120),
+    entryType: entryType === "transfer" ? "transfer" : "expense",
+    paymentMethod: paymentMethod === "credit_card" ? "credit_card" : "cash_bank",
     updatedAt: firestoreMod.serverTimestamp()
   });
 }

@@ -1,7 +1,8 @@
 import {
   DEFAULT_CATEGORIES,
   getCategoryColor,
-  isFirebaseConfigured
+  isFirebaseConfigured,
+  isSettlementCategory
 } from "../js/firebase-config.js";
 import {
   enumerateDays,
@@ -19,7 +20,8 @@ import {
   computeSummaryStats,
   escapeCsvCell,
   expensesToCsv,
-  filterExpenses
+  filterExpenses,
+  isExcludedFromSpendTotals
 } from "../js/analytics.js";
 
 const results = [];
@@ -157,6 +159,51 @@ test("formatCurrency and getCategoryColor return expected values", () => {
   assert(formatted.includes("₹") && formatted.includes("1,250.50"), `Expected INR format, got ${formatted}`);
   assert(getCategoryColor("Custom Travel", DEFAULT_CATEGORIES).startsWith("#"), "Deterministic hex color");
   assertEqual(isFirebaseConfigured(), true, "Firebase config is populated");
+});
+
+test("Credit Card Bills settlements are excluded from spend totals to prevent double-entry", () => {
+  assert(DEFAULT_CATEGORIES.includes("Credit Card Bills"), "Credit Card Bills is a default category");
+  assertEqual(isSettlementCategory("Credit Card Bills"), true, "Credit Card Bills is a settlement category");
+  assertEqual(isSettlementCategory("Groceries"), false, "Groceries is a normal expense category");
+
+  const entries = [
+    { date: "2026-12-03", amount: 1200, category: "Groceries", paymentMethod: "credit_card", entryType: "expense" },
+    { date: "2026-12-03", amount: 300, category: "Food & Dining", paymentMethod: "cash_bank", entryType: "expense" },
+    { date: "2026-12-03", amount: 1500, category: "Credit Card Bills", paymentMethod: "cash_bank", entryType: "transfer" },
+    { date: "2026-12-01", amount: 900, category: "Credit Card Bills" } // legacy/no entryType fallback
+  ];
+
+  assertEqual(isExcludedFromSpendTotals(entries[0]), false, "Card purchase counts as expense");
+  assertEqual(isExcludedFromSpendTotals(entries[2]), true, "Transfer entry excluded");
+  assertEqual(isExcludedFromSpendTotals(entries[3]), true, "Credit Card Bills category excluded even without entryType");
+
+  const filtered = filterExpenses(entries, { startDate: "2026-12-01", endDate: "2026-12-31" });
+  assertEqual(filtered.length, 4, "History still shows all 4 transactions");
+
+  const stats = computeSummaryStats(entries, filtered, "2026-12-03", DEFAULT_CATEGORIES);
+  assertEqual(stats.selectedTotal, 1500, "Selected total excludes Credit Card Bills (no double counting)");
+  assertEqual(stats.selectedCount, 2, "Selected expense count excludes settlements");
+  assertEqual(stats.settlementTotal, 2400, "Settlement total tracked separately");
+  assertEqual(stats.settlementCount, 2, "Settlement count tracked separately");
+  assertEqual(stats.monthTotal, 1500, "Month total excludes Credit Card Bills");
+  assertEqual(stats.monthCreditCardTotal, 1200, "Month credit card spend tracked");
+
+  const aggDefault = aggregateByCategory(filtered, DEFAULT_CATEGORIES);
+  assertEqual(aggDefault.length, 2, "Category breakdown excludes Credit Card Bills by default");
+
+  const aggIncluded = aggregateByCategory(
+    filtered.filter((e) => e.category === "Credit Card Bills"),
+    DEFAULT_CATEGORIES,
+    { includeTransfers: true }
+  );
+  assertEqual(aggIncluded.length, 1, "Explicitly filtering Credit Card Bills includes it when requested");
+  assertEqual(aggIncluded[0].total, 2400, "Included settlement total");
+
+  const trend = buildCategoryTrendSeries(entries, "daily", "2026-12-01", "2026-12-03", DEFAULT_CATEGORIES);
+  assertEqual(trend.datasets.some((d) => d.label === "Credit Card Bills"), false, "Trend excludes Credit Card Bills by default");
+
+  const csv = expensesToCsv(filtered, "INR");
+  assert(csv.includes("Bill Settlement (Excluded)") && csv.includes("Credit Card"), "CSV labels settlements and payment methods");
 });
 
 const summaryEl = document.getElementById("testSummary");

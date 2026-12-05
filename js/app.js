@@ -2,7 +2,8 @@ import {
   CURRENCY_META,
   DEFAULT_CATEGORIES,
   getCategoryColor,
-  isFirebaseConfigured
+  isFirebaseConfigured,
+  isSettlementCategory
 } from "./firebase-config.js";
 import {
   formatCurrency,
@@ -18,7 +19,8 @@ import {
   buildCategoryTrendSeries,
   computeSummaryStats,
   expensesToCsv,
-  filterExpenses
+  filterExpenses,
+  isExcludedFromSpendTotals
 } from "./analytics.js";
 import {
   addExpense,
@@ -98,7 +100,9 @@ const el = {
   amountCurrencyLabel: document.getElementById("amountCurrencyLabel"),
   amountCurrencySymbol: document.getElementById("amountCurrencySymbol"),
   expenseCategory: document.getElementById("expenseCategory"),
+  expensePaymentMethod: document.getElementById("expensePaymentMethod"),
   expenseNote: document.getElementById("expenseNote"),
+  expenseIsSettlement: document.getElementById("expenseIsSettlement"),
   expenseFormError: document.getElementById("expenseFormError"),
   saveExpenseBtn: document.getElementById("saveExpenseBtn"),
 
@@ -145,7 +149,9 @@ const el = {
   editExpenseDate: document.getElementById("editExpenseDate"),
   editExpenseAmount: document.getElementById("editExpenseAmount"),
   editExpenseCategory: document.getElementById("editExpenseCategory"),
+  editExpensePaymentMethod: document.getElementById("editExpensePaymentMethod"),
   editExpenseNote: document.getElementById("editExpenseNote"),
+  editExpenseIsSettlement: document.getElementById("editExpenseIsSettlement"),
   editExpenseError: document.getElementById("editExpenseError"),
   editSaveBtn: document.getElementById("editSaveBtn"),
 
@@ -404,6 +410,10 @@ function renderExpenseTable(filtered, allCategories, currency) {
 
   for (const item of filtered) {
     const tr = document.createElement("tr");
+    const isSettlement = isExcludedFromSpendTotals(item);
+    if (isSettlement) {
+      tr.className = "is-settlement-row";
+    }
 
     const dateTd = document.createElement("td");
     dateTd.dataset.label = "Date";
@@ -420,6 +430,24 @@ function renderExpenseTable(filtered, allCategories, currency) {
     catName.textContent = item.category;
     catPill.append(dot, catName);
     catTd.appendChild(catPill);
+
+    if (item.paymentMethod === "credit_card" || isSettlement) {
+      const badges = document.createElement("span");
+      badges.className = "entry-badges";
+      if (item.paymentMethod === "credit_card") {
+        const cardBadge = document.createElement("span");
+        cardBadge.className = "entry-badge entry-badge--card";
+        cardBadge.textContent = "Credit Card";
+        badges.appendChild(cardBadge);
+      }
+      if (isSettlement) {
+        const settlementBadge = document.createElement("span");
+        settlementBadge.className = "entry-badge entry-badge--settlement";
+        settlementBadge.textContent = "Settlement · Excluded";
+        badges.appendChild(settlementBadge);
+      }
+      catTd.appendChild(badges);
+    }
 
     const noteTd = document.createElement("td");
     noteTd.dataset.label = "Note";
@@ -474,13 +502,21 @@ function renderDashboard() {
 
   el.kpiSelectedLabel.textContent = `${activeRange.label} Total`;
   el.kpiSelectedTotal.textContent = formatCurrency(stats.selectedTotal, currency);
-  el.kpiSelectedMeta.textContent = `${stats.selectedCount} transaction${stats.selectedCount === 1 ? "" : "s"}`;
+  const selectedBaseMeta = `${stats.selectedCount} expense${stats.selectedCount === 1 ? "" : "s"}`;
+  el.kpiSelectedMeta.textContent =
+    stats.settlementCount > 0
+      ? `${selectedBaseMeta} · Excludes ${formatCurrency(stats.settlementTotal, currency)} in settlements`
+      : selectedBaseMeta;
 
   el.kpiTodayTotal.textContent = formatCurrency(stats.todayTotal, currency);
   el.kpiTodayMeta.textContent = `${formatDisplayDate(todayISO)} (${stats.todayCount})`;
 
   el.kpiMonthTotal.textContent = formatCurrency(stats.monthTotal, currency);
-  el.kpiMonthMeta.textContent = formatMonthLabel(todayISO.slice(0, 7));
+  const monthLabel = formatMonthLabel(todayISO.slice(0, 7));
+  el.kpiMonthMeta.textContent =
+    stats.monthCreditCardTotal > 0
+      ? `${monthLabel} · Card: ${formatCurrency(stats.monthCreditCardTotal, currency)}`
+      : monthLabel;
 
   if (stats.topCategory) {
     el.kpiTopCategory.textContent = stats.topCategory.category;
@@ -495,7 +531,8 @@ function renderDashboard() {
   renderExpenseTable(filtered, allCategories, currency);
 
   // Category breakdown
-  const aggregates = aggregateByCategory(filtered, allCategories);
+  const includeTransfers = isSettlementCategory(state.filterCategory);
+  const aggregates = aggregateByCategory(filtered, allCategories, { includeTransfers });
   el.breakdownSubtitle.textContent = `Category share for ${activeRange.label}`;
   el.donutEmptyState.hidden = aggregates.length > 0;
   renderBreakdownList(aggregates, currency);
@@ -513,7 +550,8 @@ function renderDashboard() {
     state.trendGranularity,
     trendRange.startDate,
     trendRange.endDate,
-    allCategories
+    allCategories,
+    { includeTransfers }
   );
   el.trendSubtitle.textContent = trendRange.subtitle;
   el.trendEmptyState.hidden = trendSeries.datasets.length > 0;
@@ -558,7 +596,9 @@ function openEditDialog(item) {
   el.editExpenseDate.value = item.date;
   el.editExpenseAmount.value = String(item.amount);
   el.editExpenseCategory.value = item.category;
+  el.editExpensePaymentMethod.value = item.paymentMethod === "credit_card" ? "credit_card" : "cash_bank";
   el.editExpenseNote.value = item.note || "";
+  el.editExpenseIsSettlement.checked = isExcludedFromSpendTotals(item);
   el.editExpenseDialog.showModal();
 }
 
@@ -826,6 +866,14 @@ function bindEvents() {
     el.expenseDate.value = getTodayLocalISO();
   });
 
+  el.expenseCategory.addEventListener("change", () => {
+    el.expenseIsSettlement.checked = isSettlementCategory(el.expenseCategory.value);
+  });
+
+  el.editExpenseCategory.addEventListener("change", () => {
+    el.editExpenseIsSettlement.checked = isSettlementCategory(el.editExpenseCategory.value);
+  });
+
   el.expenseForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     showAlert(el.expenseFormError, "");
@@ -834,6 +882,8 @@ function bindEvents() {
     const date = el.expenseDate.value;
     const amount = Number(el.expenseAmount.value);
     const category = el.expenseCategory.value;
+    const paymentMethod = el.expensePaymentMethod.value || "cash_bank";
+    const entryType = el.expenseIsSettlement.checked ? "transfer" : "expense";
     const note = el.expenseNote.value.trim();
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -851,10 +901,22 @@ function bindEvents() {
 
     el.saveExpenseBtn.disabled = true;
     try {
-      await addExpense(state.user.uid, { date, amount, category, note });
+      await addExpense(state.user.uid, {
+        date,
+        amount,
+        category,
+        note,
+        entryType,
+        paymentMethod
+      });
       el.expenseAmount.value = "";
       el.expenseNote.value = "";
-      showToast(`Saved ${category} expense for ${formatDisplayDate(date)}`);
+      el.expenseIsSettlement.checked = isSettlementCategory(el.expenseCategory.value);
+      showToast(
+        entryType === "transfer"
+          ? `Saved ${category} settlement (excluded from spend totals)`
+          : `Saved ${category} expense for ${formatDisplayDate(date)}`
+      );
     } catch (err) {
       showAlert(el.expenseFormError, formatFirebaseError(err));
     } finally {
@@ -927,6 +989,8 @@ function bindEvents() {
     const date = el.editExpenseDate.value;
     const amount = Number(el.editExpenseAmount.value);
     const category = el.editExpenseCategory.value;
+    const paymentMethod = el.editExpensePaymentMethod.value || "cash_bank";
+    const entryType = el.editExpenseIsSettlement.checked ? "transfer" : "expense";
     const note = el.editExpenseNote.value.trim();
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -940,7 +1004,14 @@ function bindEvents() {
 
     el.editSaveBtn.disabled = true;
     try {
-      await updateExpense(state.user.uid, id, { date, amount, category, note });
+      await updateExpense(state.user.uid, id, {
+        date,
+        amount,
+        category,
+        note,
+        entryType,
+        paymentMethod
+      });
       el.editExpenseDialog.close();
       showToast("Expense updated");
     } catch (err) {

@@ -23,9 +23,11 @@ service cloud.firestore {
     //   - amount: number (required, int or float, > 0 and <= 100000000)
     //   - category: string (required, 1 to 40 chars, non-empty after trim)
     //   - note: string (required, 0 to 120 chars)
+    //   - entryType: string (optional, one of ['expense', 'transfer'] if present)
+    //   - paymentMethod: string (optional, one of ['cash_bank', 'credit_card'] if present)
     //   - createdAt: timestamp (required, must equal request.time on create; immutable on update)
     //   - updatedAt: timestamp (required, must equal request.time on create and update)
-    // Allowed Keys: ['date', 'amount', 'category', 'note', 'createdAt', 'updatedAt']
+    // Allowed Keys: ['date', 'amount', 'category', 'note', 'entryType', 'paymentMethod', 'createdAt', 'updatedAt']
     //
     // ===============================================================
 
@@ -64,6 +66,12 @@ service cloud.firestore {
         (data[field] is string &&
          data[field].size() >= minLen &&
          data[field].size() <= maxLen);
+    }
+
+    // Validate an optional string field restricted to an allowed enum list
+    function isValidOptionalEnum(data, field, allowedValues) {
+      return !(field in data) ||
+        (data[field] is string && data[field] in allowedValues);
     }
 
     // Validate a single custom category entry (1 to 32 chars)
@@ -114,7 +122,7 @@ service cloud.firestore {
     }
 
     function isValidExpense(data) {
-      return hasOnlyAllowedFields(data, ['date', 'amount', 'category', 'note', 'createdAt', 'updatedAt']) &&
+      return hasOnlyAllowedFields(data, ['date', 'amount', 'category', 'note', 'entryType', 'paymentMethod', 'createdAt', 'updatedAt']) &&
         hasRequiredFields(data, ['date', 'amount', 'category', 'note', 'createdAt', 'updatedAt']) &&
         data.date is string &&
         data.date.size() == 10 &&
@@ -129,6 +137,8 @@ service cloud.firestore {
         data.note is string &&
         data.note.size() >= 0 &&
         data.note.size() <= 120 &&
+        isValidOptionalEnum(data, 'entryType', ['expense', 'transfer']) &&
+        isValidOptionalEnum(data, 'paymentMethod', ['cash_bank', 'credit_card']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;

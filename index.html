@@ -5,17 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Expense Tracker — Multi-User Category &amp; Trend Ledger</title>
   <meta name="description" content="Track daily expenses by date and category, visualize category-wise spending trends, and sync securely per user with Firebase.">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#FF4D2E">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Expenses">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
+  <div class="bg-spending-canvas" aria-hidden="true"></div>
   <div id="setupBanner" class="setup-banner" hidden role="region" aria-label="Firebase setup instructions">
     <div class="setup-banner__content">
       <strong>Firebase Setup Required:</strong> Paste your Firebase Web App credentials into
@@ -155,10 +159,23 @@
                 <select id="expenseCategory" name="category" required></select>
               </div>
               <div class="field">
-                <label for="expenseNote">Note (optional)</label>
-                <input id="expenseNote" name="note" type="text" maxlength="120" placeholder="e.g., Groceries, Metro, Coffee">
+                <label for="expensePaymentMethod">Payment Method</label>
+                <select id="expensePaymentMethod" name="paymentMethod">
+                  <option value="cash_bank">Cash / Bank</option>
+                  <option value="credit_card">Credit Card</option>
+                </select>
               </div>
             </div>
+
+            <div class="field">
+              <label for="expenseNote">Note (optional)</label>
+              <input id="expenseNote" name="note" type="text" maxlength="120" placeholder="e.g., Groceries, Metro, Coffee">
+            </div>
+
+            <label class="checkbox-field" for="expenseIsSettlement">
+              <input id="expenseIsSettlement" name="isSettlement" type="checkbox">
+              <span>Exclude from expense totals (Bill Settlement / Transfer)</span>
+            </label>
 
             <div id="expenseFormError" class="alert alert--error" role="alert" hidden></div>
 
@@ -168,22 +185,34 @@
 
         <div class="kpi-grid" aria-label="Spending summary">
           <article class="card kpi-card">
-            <span id="kpiSelectedLabel" class="kpi-card__label">Selected Date Total</span>
+            <div class="kpi-card__head">
+              <span id="kpiSelectedLabel" class="kpi-card__label">Selected Date Total</span>
+              <span class="kpi-icon" aria-hidden="true">📅</span>
+            </div>
             <strong id="kpiSelectedTotal" class="kpi-card__value">₹0.00</strong>
             <span id="kpiSelectedMeta" class="kpi-card__meta">0 transactions</span>
           </article>
           <article class="card kpi-card">
-            <span class="kpi-card__label">Today's Spend</span>
+            <div class="kpi-card__head">
+              <span class="kpi-card__label">Today's Spend</span>
+              <span class="kpi-icon" aria-hidden="true">⚡</span>
+            </div>
             <strong id="kpiTodayTotal" class="kpi-card__value">₹0.00</strong>
             <span id="kpiTodayMeta" class="kpi-card__meta">Current local date</span>
           </article>
           <article class="card kpi-card">
-            <span class="kpi-card__label">This Month</span>
+            <div class="kpi-card__head">
+              <span class="kpi-card__label">This Month</span>
+              <span class="kpi-icon" aria-hidden="true">🗓️</span>
+            </div>
             <strong id="kpiMonthTotal" class="kpi-card__value">₹0.00</strong>
             <span id="kpiMonthMeta" class="kpi-card__meta">Current month</span>
           </article>
           <article class="card kpi-card">
-            <span class="kpi-card__label">Top Category</span>
+            <div class="kpi-card__head">
+              <span class="kpi-card__label">Top Category</span>
+              <span class="kpi-icon" aria-hidden="true">🏆</span>
+            </div>
             <strong id="kpiTopCategory" class="kpi-card__value kpi-card__value--sm">—</strong>
             <span id="kpiTopCategoryMeta" class="kpi-card__meta">In selected view</span>
           </article>
@@ -325,9 +354,20 @@
           <select id="editExpenseCategory" required></select>
         </div>
         <div class="field">
+          <label for="editExpensePaymentMethod">Payment Method</label>
+          <select id="editExpensePaymentMethod">
+            <option value="cash_bank">Cash / Bank</option>
+            <option value="credit_card">Credit Card</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="editExpenseNote">Note (optional)</label>
           <input id="editExpenseNote" type="text" maxlength="120">
         </div>
+        <label class="checkbox-field" for="editExpenseIsSettlement">
+          <input id="editExpenseIsSettlement" type="checkbox">
+          <span>Exclude from expense totals (Bill Settlement / Transfer)</span>
+        </label>
         <div id="editExpenseError" class="alert alert--error" role="alert" hidden></div>
       </div>
       <div class="modal__footer">

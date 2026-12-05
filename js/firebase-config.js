@@ -22,8 +22,21 @@ export const DEFAULT_CATEGORIES = [
   "Entertainment",
   "Health",
   "Education",
+  "Credit Card Bills",
   "Other"
 ];
+
+export const SETTLEMENT_CATEGORIES = new Set(["Credit Card Bills"]);
+
+/**
+ * Returns true if the category represents a bill settlement / internal transfer
+ * rather than a new consumption expense.
+ * @param {string} category
+ * @returns {boolean}
+ */
+export function isSettlementCategory(category) {
+  return SETTLEMENT_CATEGORIES.has(String(category || "").trim());
+}
 
 export const CURRENCY_META = {
   INR: { symbol: "₹", locale: "en-IN" },
