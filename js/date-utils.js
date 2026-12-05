@@ -62,6 +62,45 @@ export function getMonthRange(anchorISO) {
 }
 
 /**
+ * Returns [startISO, endISO] for the current credit card billing cycle ending on `statementDay` (1..31).
+ * For example, if statementDay is 15 and anchorISO is 2026-12-20, cycle is 2026-12-16 to 2027-01-15.
+ * If anchorISO is 2026-12-10, cycle is 2026-11-16 to 2026-12-15.
+ * @param {string} anchorISO
+ * @param {number} statementDay
+ * @returns {{ start: string, end: string }}
+ */
+export function getBillingCycleRange(anchorISO, statementDay) {
+  const dayNum = Math.floor(Number(statementDay) || 0);
+  if (dayNum < 1 || dayNum > 31) {
+    const { start, end } = getMonthRange(anchorISO);
+    return { start, end };
+  }
+
+  const clampedDate = (year, monthIndex, targetDay) => {
+    const lastDay = new Date(year, monthIndex + 1, 0, 12, 0, 0, 0).getDate();
+    return new Date(year, monthIndex, Math.min(targetDay, lastDay), 12, 0, 0, 0);
+  };
+
+  const [year, month, day] = anchorISO.split("-").map(Number);
+  const currentMonthClose = clampedDate(year, month - 1, dayNum);
+  const anchorDate = parseLocalISODate(anchorISO);
+
+  let cycleEnd;
+  let prevClose;
+  if (anchorDate <= currentMonthClose) {
+    cycleEnd = currentMonthClose;
+    prevClose = clampedDate(year, month - 2, dayNum);
+  } else {
+    cycleEnd = clampedDate(year, month, dayNum);
+    prevClose = currentMonthClose;
+  }
+
+  const cycleStart = new Date(prevClose);
+  cycleStart.setDate(prevClose.getDate() + 1);
+  return { start: toLocalISODate(cycleStart), end: toLocalISODate(cycleEnd) };
+}
+
+/**
  * Returns [startISO, endISO] spanning the last `count` calendar months inclusive of anchorISO's month.
  * @param {string} anchorISO
  * @param {number} [count=6]

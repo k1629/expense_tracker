@@ -13,8 +13,14 @@ service cloud.firestore {
     //   - displayName: string (optional, 1 to 80 chars if present)
     //   - currency: string (required, exactly 3 uppercase ASCII letters e.g. "INR", "USD")
     //   - customCategories: list of strings (required, max 20 items, each 1 to 32 chars)
+    //   - hiddenDefaultCategories: list of strings (optional, max 20 items, each 1 to 40 chars)
+    //   - settlementCategories: list of strings (optional, max 20 items, each 1 to 40 chars)
+    //   - monthlyBudget: number (optional, >= 0 and <= 100000000)
+    //   - categoryBudgets: map (optional, max 30 keys)
+    //   - cardStatementDay: number (optional, >= 0 and <= 31)
+    //   - recurringTemplates: list (optional, max 20 items)
     //   - updatedAt: timestamp (required, must equal request.time on create and update)
-    // Allowed Keys: ['displayName', 'currency', 'customCategories', 'updatedAt']
+    // Allowed Keys: ['displayName', 'currency', 'customCategories', 'hiddenDefaultCategories', 'settlementCategories', 'monthlyBudget', 'categoryBudgets', 'cardStatementDay', 'recurringTemplates', 'updatedAt']
     //
     // Subcollection: expenses (at /users/{userId}/expenses/{expenseId})
     // Document ID: {expenseId}
@@ -74,35 +80,48 @@ service cloud.firestore {
         (data[field] is string && data[field] in allowedValues);
     }
 
-    // Validate a single custom category entry (1 to 32 chars)
-    function isValidCustomCategoryItem(item) {
-      return item is string && item.size() >= 1 && item.size() <= 32;
+    // Validate an optional number field with inclusive bounds
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number &&
+         data[field] >= minVal &&
+         data[field] <= maxVal);
     }
 
-    // Validate customCategories list (max 20 items, each a 1 to 32 char string)
-    function isValidCustomCategories(categories) {
-      return categories is list &&
-        categories.size() <= 20 &&
-        (categories.size() <= 0 || isValidCustomCategoryItem(categories[0])) &&
-        (categories.size() <= 1 || isValidCustomCategoryItem(categories[1])) &&
-        (categories.size() <= 2 || isValidCustomCategoryItem(categories[2])) &&
-        (categories.size() <= 3 || isValidCustomCategoryItem(categories[3])) &&
-        (categories.size() <= 4 || isValidCustomCategoryItem(categories[4])) &&
-        (categories.size() <= 5 || isValidCustomCategoryItem(categories[5])) &&
-        (categories.size() <= 6 || isValidCustomCategoryItem(categories[6])) &&
-        (categories.size() <= 7 || isValidCustomCategoryItem(categories[7])) &&
-        (categories.size() <= 8 || isValidCustomCategoryItem(categories[8])) &&
-        (categories.size() <= 9 || isValidCustomCategoryItem(categories[9])) &&
-        (categories.size() <= 10 || isValidCustomCategoryItem(categories[10])) &&
-        (categories.size() <= 11 || isValidCustomCategoryItem(categories[11])) &&
-        (categories.size() <= 12 || isValidCustomCategoryItem(categories[12])) &&
-        (categories.size() <= 13 || isValidCustomCategoryItem(categories[13])) &&
-        (categories.size() <= 14 || isValidCustomCategoryItem(categories[14])) &&
-        (categories.size() <= 15 || isValidCustomCategoryItem(categories[15])) &&
-        (categories.size() <= 16 || isValidCustomCategoryItem(categories[16])) &&
-        (categories.size() <= 17 || isValidCustomCategoryItem(categories[17])) &&
-        (categories.size() <= 18 || isValidCustomCategoryItem(categories[18])) &&
-        (categories.size() <= 19 || isValidCustomCategoryItem(categories[19]));
+    // Validate a single string list item with bounded length
+    function isValidStringListItem(item, minLen, maxLen) {
+      return item is string && item.size() >= minLen && item.size() <= maxLen;
+    }
+
+    // Validate a list of strings (max 20 items, each with bounded length)
+    function isValidStringList(items, minLen, maxLen) {
+      return items is list &&
+        items.size() <= 20 &&
+        (items.size() <= 0 || isValidStringListItem(items[0], minLen, maxLen)) &&
+        (items.size() <= 1 || isValidStringListItem(items[1], minLen, maxLen)) &&
+        (items.size() <= 2 || isValidStringListItem(items[2], minLen, maxLen)) &&
+        (items.size() <= 3 || isValidStringListItem(items[3], minLen, maxLen)) &&
+        (items.size() <= 4 || isValidStringListItem(items[4], minLen, maxLen)) &&
+        (items.size() <= 5 || isValidStringListItem(items[5], minLen, maxLen)) &&
+        (items.size() <= 6 || isValidStringListItem(items[6], minLen, maxLen)) &&
+        (items.size() <= 7 || isValidStringListItem(items[7], minLen, maxLen)) &&
+        (items.size() <= 8 || isValidStringListItem(items[8], minLen, maxLen)) &&
+        (items.size() <= 9 || isValidStringListItem(items[9], minLen, maxLen)) &&
+        (items.size() <= 10 || isValidStringListItem(items[10], minLen, maxLen)) &&
+        (items.size() <= 11 || isValidStringListItem(items[11], minLen, maxLen)) &&
+        (items.size() <= 12 || isValidStringListItem(items[12], minLen, maxLen)) &&
+        (items.size() <= 13 || isValidStringListItem(items[13], minLen, maxLen)) &&
+        (items.size() <= 14 || isValidStringListItem(items[14], minLen, maxLen)) &&
+        (items.size() <= 15 || isValidStringListItem(items[15], minLen, maxLen)) &&
+        (items.size() <= 16 || isValidStringListItem(items[16], minLen, maxLen)) &&
+        (items.size() <= 17 || isValidStringListItem(items[17], minLen, maxLen)) &&
+        (items.size() <= 18 || isValidStringListItem(items[18], minLen, maxLen)) &&
+        (items.size() <= 19 || isValidStringListItem(items[19], minLen, maxLen));
+    }
+
+    // Validate an optional list of strings (max 20 items, each with bounded length)
+    function isValidOptionalStringList(data, field, minLen, maxLen) {
+      return !(field in data) || isValidStringList(data[field], minLen, maxLen);
     }
 
     // ===============================================================
@@ -110,13 +129,30 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidUser(data) {
-      return hasOnlyAllowedFields(data, ['displayName', 'currency', 'customCategories', 'updatedAt']) &&
+      return hasOnlyAllowedFields(data, [
+          'displayName',
+          'currency',
+          'customCategories',
+          'hiddenDefaultCategories',
+          'settlementCategories',
+          'monthlyBudget',
+          'categoryBudgets',
+          'cardStatementDay',
+          'recurringTemplates',
+          'updatedAt'
+        ]) &&
         hasRequiredFields(data, ['currency', 'customCategories', 'updatedAt']) &&
         isValidOptionalString(data, 'displayName', 1, 80) &&
         data.currency is string &&
         data.currency.size() == 3 &&
         data.currency.matches('^[A-Z]{3}$') &&
-        isValidCustomCategories(data.customCategories) &&
+        isValidStringList(data.customCategories, 1, 32) &&
+        isValidOptionalStringList(data, 'hiddenDefaultCategories', 1, 40) &&
+        isValidOptionalStringList(data, 'settlementCategories', 1, 40) &&
+        isValidOptionalNumber(data, 'monthlyBudget', 0, 100000000) &&
+        (!('categoryBudgets' in data) || (data.categoryBudgets is map && data.categoryBudgets.size() <= 30)) &&
+        isValidOptionalNumber(data, 'cardStatementDay', 0, 31) &&
+        (!('recurringTemplates' in data) || (data.recurringTemplates is list && data.recurringTemplates.size() <= 20)) &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
     }

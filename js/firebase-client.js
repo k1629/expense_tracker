@@ -33,7 +33,15 @@ export async function ensureFirebase() {
   if (!appInstance) {
     appInstance = appMod.initializeApp(firebaseConfig);
     authInstance = authMod.getAuth(appInstance);
-    dbInstance = firestoreMod.getFirestore(appInstance);
+    try {
+      dbInstance = firestoreMod.initializeFirestore(appInstance, {
+        localCache: firestoreMod.persistentLocalCache({
+          tabManager: firestoreMod.persistentMultipleTabManager()
+        })
+      });
+    } catch {
+      dbInstance = firestoreMod.getFirestore(appInstance);
+    }
   }
   return {
     app: appInstance,
@@ -131,19 +139,68 @@ export async function subscribeUserProfile(uid, onData, onError) {
   );
 }
 
-export async function saveUserProfile(uid, { displayName, currency, customCategories }) {
+export async function saveUserProfile(
+  uid,
+  {
+    displayName,
+    currency,
+    customCategories,
+    hiddenDefaultCategories = [],
+    settlementCategories = [],
+    monthlyBudget = 0,
+    categoryBudgets = {},
+    cardStatementDay = 0,
+    recurringTemplates = []
+  }
+) {
   const { auth, db, authMod, firestoreMod } = await ensureFirebase();
   const cleanName = (displayName || "").trim().slice(0, 80);
-  const sanitizedCategories = Array.isArray(customCategories)
-    ? customCategories
-        .map((c) => String(c).trim())
-        .filter((c) => c.length >= 1 && c.length <= 32)
+  const sanitizeList = (arr, maxLen) =>
+    Array.isArray(arr)
+      ? arr
+          .map((c) => String(c).trim())
+          .filter((c) => c.length >= 1 && c.length <= maxLen)
+          .slice(0, 20)
+      : [];
+
+  const sanitizedCategoryBudgets = {};
+  if (categoryBudgets && typeof categoryBudgets === "object") {
+    for (const [cat, limit] of Object.entries(categoryBudgets)) {
+      const cleanCat = String(cat).trim().slice(0, 40);
+      const num = Math.round((Number(limit) || 0) * 100) / 100;
+      if (cleanCat && num > 0 && num <= 100000000 && Object.keys(sanitizedCategoryBudgets).length < 30) {
+        sanitizedCategoryBudgets[cleanCat] = num;
+      }
+    }
+  }
+
+  const sanitizedTemplates = Array.isArray(recurringTemplates)
+    ? recurringTemplates
+        .filter((t) => t && t.category && Number(t.amount) > 0)
         .slice(0, 20)
+        .map((t) => ({
+          id: String(t.id || Math.random().toString(36).slice(2, 10)).slice(0, 24),
+          category: String(t.category).trim().slice(0, 40),
+          amount: Math.round(Number(t.amount) * 100) / 100,
+          paymentMethod: t.paymentMethod === "credit_card" ? "credit_card" : "cash_bank",
+          entryType: t.entryType === "transfer" ? "transfer" : "expense",
+          note: String(t.note || "").trim().slice(0, 120),
+          dayOfMonth: Math.min(31, Math.max(1, Math.floor(Number(t.dayOfMonth) || 1)))
+        }))
     : [];
+
+  const cleanMonthlyBudget = Math.min(100000000, Math.max(0, Math.round((Number(monthlyBudget) || 0) * 100) / 100));
+  const cleanStatementDay = Math.min(31, Math.max(0, Math.floor(Number(cardStatementDay) || 0)));
 
   const payload = {
     currency: currency || "INR",
-    customCategories: sanitizedCategories,
+    customCategories: sanitizeList(customCategories, 32),
+    hiddenDefaultCategories: sanitizeList(hiddenDefaultCategories, 40),
+    settlementCategories: sanitizeList(settlementCategories, 40),
+    monthlyBudget: cleanMonthlyBudget,
+    categoryBudgets: sanitizedCategoryBudgets,
+    cardStatementDay: cleanStatementDay,
+    recurringTemplates: sanitizedTemplates,
     updatedAt: firestoreMod.serverTimestamp()
   };
   if (cleanName) {
@@ -156,10 +213,15 @@ export async function saveUserProfile(uid, { displayName, currency, customCatego
   }
 }
 
-export async function subscribeExpenses(uid, onData, onError) {
+export async function subscribeExpenses(uid, onData, onError, { sinceDate = "" } = {}) {
   const { db, firestoreMod } = await ensureFirebase();
   const expensesRef = firestoreMod.collection(db, "users", uid, "expenses");
-  const q = firestoreMod.query(expensesRef, firestoreMod.orderBy("date", "desc"));
+  const constraints = [];
+  if (sinceDate && /^\d{4}-\d{2}-\d{2}$/.test(sinceDate)) {
+    constraints.push(firestoreMod.where("date", ">=", sinceDate));
+  }
+  constraints.push(firestoreMod.orderBy("date", "desc"));
+  const q = firestoreMod.query(expensesRef, ...constraints);
   return firestoreMod.onSnapshot(
     q,
     (snapshot) => {
@@ -227,4 +289,33 @@ export async function deleteExpense(uid, expenseId) {
   const { db, firestoreMod } = await ensureFirebase();
   const docRef = firestoreMod.doc(db, "users", uid, "expenses", expenseId);
   await firestoreMod.deleteDoc(docRef);
+}
+
+export async function importExpensesBatch(uid, items) {
+  const { db, firestoreMod } = await ensureFirebase();
+  const expensesRef = firestoreMod.collection(db, "users", uid, "expenses");
+  const CHUNK_SIZE = 400;
+  let imported = 0;
+
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const chunk = items.slice(i, i + CHUNK_SIZE);
+    const batch = firestoreMod.writeBatch(db);
+    const nowTs = firestoreMod.serverTimestamp();
+    for (const item of chunk) {
+      const docRef = firestoreMod.doc(expensesRef);
+      batch.set(docRef, {
+        date: item.date,
+        amount: Math.round(Number(item.amount) * 100) / 100,
+        category: String(item.category || "").trim().slice(0, 40),
+        note: String(item.note || "").trim().slice(0, 120),
+        entryType: item.entryType === "transfer" ? "transfer" : "expense",
+        paymentMethod: item.paymentMethod === "credit_card" ? "credit_card" : "cash_bank",
+        createdAt: nowTs,
+        updatedAt: nowTs
+      });
+      imported += 1;
+    }
+    await batch.commit();
+  }
+  return imported;
 }

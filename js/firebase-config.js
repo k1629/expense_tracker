@@ -32,10 +32,18 @@ export const SETTLEMENT_CATEGORIES = new Set(["Credit Card Bills"]);
  * Returns true if the category represents a bill settlement / internal transfer
  * rather than a new consumption expense.
  * @param {string} category
+ * @param {string[]} [customSettlementCategories]
  * @returns {boolean}
  */
-export function isSettlementCategory(category) {
-  return SETTLEMENT_CATEGORIES.has(String(category || "").trim());
+export function isSettlementCategory(category, customSettlementCategories = []) {
+  const clean = String(category || "").trim();
+  if (!clean) return false;
+  if (SETTLEMENT_CATEGORIES.has(clean)) return true;
+  if (Array.isArray(customSettlementCategories)) {
+    const lower = clean.toLowerCase();
+    return customSettlementCategories.some((c) => String(c || "").trim().toLowerCase() === lower);
+  }
+  return false;
 }
 
 export const CURRENCY_META = {

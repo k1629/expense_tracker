@@ -136,8 +136,12 @@
         <article class="card entry-card">
           <div class="card__header">
             <h2>Add Expense</h2>
-            <button type="button" id="resetDateTodayBtn" class="chip-btn" title="Set date to today">Today</button>
+            <div class="header-chip-group">
+              <button type="button" id="openRecurringBtn" class="chip-btn chip-btn--mint" title="Manage and log recurring bills">Recurring</button>
+              <button type="button" id="resetDateTodayBtn" class="chip-btn" title="Set date to today">Today</button>
+            </div>
           </div>
+          <div id="quickFillChips" class="quick-chips" hidden aria-label="Quick fill recent expenses"></div>
           <form id="expenseForm" class="expense-form" novalidate>
             <div class="form-grid-2">
               <div class="field">
@@ -219,6 +223,52 @@
         </div>
       </section>
 
+      <!-- Budgets & Card Billing Cycle -->
+      <section id="budgetCycleSection" class="insights-strip" aria-label="Budgets and credit card billing cycle">
+        <article class="card budget-card">
+          <div class="card__header">
+            <div>
+              <h2>Monthly Budgets</h2>
+              <p id="budgetSummarySubtitle" class="muted small-text">Set monthly &amp; category limits in Settings</p>
+            </div>
+            <button type="button" id="openBudgetSettingsBtn" class="btn btn--outline btn--sm">Customize</button>
+          </div>
+          <div id="overallBudgetWrap" class="budget-overall" hidden>
+            <div class="budget-row-meta">
+              <span class="budget-label">Overall Monthly Budget</span>
+              <span id="overallBudgetText" class="budget-figures"></span>
+            </div>
+            <div class="budget-track">
+              <div id="overallBudgetFill" class="budget-fill"></div>
+            </div>
+          </div>
+          <ul id="categoryBudgetList" class="budget-cat-list" aria-label="Category budgets"></ul>
+          <p id="budgetEmptyHint" class="muted small-text">No budgets set yet. Click Customize to add monthly or category limits.</p>
+        </article>
+
+        <article class="card cycle-card">
+          <div class="card__header">
+            <div>
+              <h2>Card Billing Cycle</h2>
+              <p id="cardCycleDates" class="muted small-text">Calendar month</p>
+            </div>
+            <button type="button" id="quickPayCardBillBtn" class="btn btn--outline btn--sm" hidden>Log Bill Payment</button>
+          </div>
+          <div class="cycle-metrics">
+            <div class="cycle-stat">
+              <span class="kpi-card__label">Card Spend in Cycle</span>
+              <strong id="cardCycleSpendValue" class="cycle-value">₹0.00</strong>
+              <span id="cardCycleCountMeta" class="muted small-text">0 card transactions</span>
+            </div>
+            <div class="cycle-stat">
+              <span class="kpi-card__label">Bills Paid in Cycle</span>
+              <strong id="cardCycleBillsPaidValue" class="cycle-value cycle-value--muted">₹0.00</strong>
+              <span class="muted small-text">Excluded from totals</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
       <!-- Filter Bar -->
       <section class="card filter-bar" aria-label="Date and category filters">
         <div class="filter-bar__modes" role="group" aria-label="Time period filter">
@@ -253,6 +303,30 @@
             </select>
           </div>
 
+          <div class="inline-field">
+            <label for="filterPaymentMethod">Method</label>
+            <select id="filterPaymentMethod">
+              <option value="ALL">All Methods</option>
+              <option value="cash_bank">Cash / Bank</option>
+              <option value="credit_card">Credit Card</option>
+            </select>
+          </div>
+
+          <div class="inline-field">
+            <label for="filterSearch">Search</label>
+            <input id="filterSearch" type="search" maxlength="60" placeholder="Note or category…">
+          </div>
+
+          <div class="inline-field">
+            <label for="historyWindowSelect">Sync</label>
+            <select id="historyWindowSelect" title="Firestore query window">
+              <option value="18m">Last 18 Months</option>
+              <option value="all">All History</option>
+            </select>
+          </div>
+
+          <input id="importCsvInput" type="file" accept=".csv,text/csv" hidden>
+          <button type="button" id="importCsvBtn" class="btn btn--outline btn--sm">Import CSV</button>
           <button type="button" id="exportCsvBtn" class="btn btn--outline btn--sm">Export CSV</button>
         </div>
       </section>
@@ -318,15 +392,22 @@
           <table class="expense-table">
             <thead>
               <tr>
-                <th scope="col">Date</th>
+                <th scope="col">
+                  <button type="button" id="sortDateBtn" class="sort-btn" data-sort="date">Date ↓</button>
+                </th>
                 <th scope="col">Category</th>
                 <th scope="col">Note</th>
-                <th scope="col" class="num-col">Amount</th>
+                <th scope="col" class="num-col">
+                  <button type="button" id="sortAmountBtn" class="sort-btn" data-sort="amount">Amount ↕</button>
+                </th>
                 <th scope="col" class="actions-col">Actions</th>
               </tr>
             </thead>
             <tbody id="expenseTableBody"></tbody>
           </table>
+          <div id="loadMoreWrap" class="load-more-wrap" hidden>
+            <button type="button" id="loadMoreBtn" class="btn btn--outline btn--sm">Show more</button>
+          </div>
         </div>
       </section>
     </main>
@@ -393,37 +474,62 @@
   </dialog>
 
   <!-- User Settings Dialog -->
-  <dialog id="settingsDialog" class="modal" aria-labelledby="settingsDialogTitle">
+  <dialog id="settingsDialog" class="modal modal--lg" aria-labelledby="settingsDialogTitle">
     <form id="settingsForm" class="modal__box" novalidate>
       <div class="modal__header">
-        <h2 id="settingsDialogTitle">Account &amp; Preferences</h2>
+        <h2 id="settingsDialogTitle">Customize Preferences, Categories &amp; Budgets</h2>
         <button type="button" class="icon-btn" data-close-dialog="settingsDialog" aria-label="Close">✕</button>
       </div>
-      <div class="stack-form">
-        <div class="field">
-          <label for="settingsDisplayName">Display name</label>
-          <input id="settingsDisplayName" type="text" maxlength="80" required>
+      <div class="stack-form modal__scroll">
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="settingsDisplayName">Display name</label>
+            <input id="settingsDisplayName" type="text" maxlength="80" required>
+          </div>
+          <div class="field">
+            <label for="settingsCurrency">Currency</label>
+            <select id="settingsCurrency">
+              <option value="INR">INR (₹) — Indian Rupee</option>
+              <option value="USD">USD ($) — US Dollar</option>
+              <option value="EUR">EUR (€) — Euro</option>
+              <option value="GBP">GBP (£) — British Pound</option>
+              <option value="JPY">JPY (¥) — Japanese Yen</option>
+              <option value="CAD">CAD ($) — Canadian Dollar</option>
+              <option value="AUD">AUD ($) — Australian Dollar</option>
+            </select>
+          </div>
         </div>
-        <div class="field">
-          <label for="settingsCurrency">Currency</label>
-          <select id="settingsCurrency">
-            <option value="INR">INR (₹) — Indian Rupee</option>
-            <option value="USD">USD ($) — US Dollar</option>
-            <option value="EUR">EUR (€) — Euro</option>
-            <option value="GBP">GBP (£) — British Pound</option>
-            <option value="JPY">JPY (¥) — Japanese Yen</option>
-            <option value="CAD">CAD ($) — Canadian Dollar</option>
-            <option value="AUD">AUD ($) — Australian Dollar</option>
-          </select>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="settingsMonthlyBudget">Overall Monthly Budget (0 = none)</label>
+            <input id="settingsMonthlyBudget" type="number" inputmode="decimal" min="0" max="100000000" step="0.01" placeholder="e.g., 25000">
+          </div>
+          <div class="field">
+            <label for="settingsCardStatementDay">Card Statement Closing Day (0 = calendar month)</label>
+            <input id="settingsCardStatementDay" type="number" min="0" max="31" step="1" placeholder="e.g., 15">
+          </div>
         </div>
+
         <div class="field">
-          <label for="newCustomCategoryInput">Custom categories</label>
+          <label>Built-in categories (uncheck to hide unused ones)</label>
+          <div id="defaultCategoryToggles" class="default-cat-grid"></div>
+        </div>
+
+        <div class="field">
+          <label for="newCustomCategoryInput">Custom categories (click "Settlement" to exclude from spend totals)</label>
           <div class="inline-add">
-            <input id="newCustomCategoryInput" type="text" maxlength="32" placeholder="Add category (e.g., Travel)">
+            <input id="newCustomCategoryInput" type="text" maxlength="32" placeholder="Add category (e.g., Travel, HDFC Card Bill)">
             <button type="button" id="addCustomCategoryBtn" class="btn btn--outline">Add</button>
           </div>
           <ul id="customCategoryList" class="tag-list" aria-label="Custom categories"></ul>
         </div>
+
+        <div class="field">
+          <label>Per-category monthly budgets (optional)</label>
+          <div id="categoryBudgetInputs" class="cat-budget-grid"></div>
+        </div>
+
         <div id="settingsError" class="alert alert--error" role="alert" hidden></div>
       </div>
       <div class="modal__footer">
@@ -431,6 +537,68 @@
         <button type="submit" id="saveSettingsBtn" class="btn btn--primary">Save Settings</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Recurring Bills Dialog -->
+  <dialog id="recurringDialog" class="modal modal--lg" aria-labelledby="recurringDialogTitle">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h2 id="recurringDialogTitle">Recurring Bills &amp; Subscriptions</h2>
+        <button type="button" class="icon-btn" data-close-dialog="recurringDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="stack-form modal__scroll">
+        <p class="muted small-text">Save monthly bills (Rent, Internet, EMI, Subscriptions) and log them in one click.</p>
+        <form id="recurringAddForm" class="recurring-add-grid" novalidate>
+          <select id="recurringCategory" aria-label="Recurring category" required></select>
+          <input id="recurringAmount" type="number" inputmode="decimal" min="0.01" max="100000000" step="0.01" placeholder="Amount" required>
+          <select id="recurringMethod" aria-label="Recurring payment method">
+            <option value="cash_bank">Cash / Bank</option>
+            <option value="credit_card">Credit Card</option>
+          </select>
+          <input id="recurringDay" type="number" min="1" max="31" value="1" title="Day of month (1-31)" aria-label="Day of month">
+          <input id="recurringNote" type="text" maxlength="120" placeholder="Note (e.g., Broadband)">
+          <button type="submit" class="btn btn--outline btn--sm">Add Template</button>
+        </form>
+        <ul id="recurringList" class="recurring-list" aria-label="Saved recurring bills"></ul>
+        <div id="recurringError" class="alert alert--error" role="alert" hidden></div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="recurringDialog">Close</button>
+        <button type="button" id="logAllRecurringBtn" class="btn btn--primary">Log All for This Month</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- CSV Import Preview Dialog -->
+  <dialog id="importCsvDialog" class="modal modal--lg" aria-labelledby="importCsvTitle">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h2 id="importCsvTitle">Import Expenses from CSV</h2>
+        <button type="button" class="icon-btn" data-close-dialog="importCsvDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="stack-form modal__scroll">
+        <p id="importCsvSummary" class="muted small-text"></p>
+        <div id="importCsvErrors" class="alert alert--error" hidden></div>
+        <div class="table-wrap" id="importCsvPreviewWrap" hidden>
+          <table class="expense-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Category</th>
+                <th>Type</th>
+                <th class="num-col">Amount</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody id="importCsvPreviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="importCsvDialog">Cancel</button>
+        <button type="button" id="confirmImportCsvBtn" class="btn btn--primary">Import Rows</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Password Reset Dialog -->

@@ -17,15 +17,19 @@ import {
 import {
   aggregateByCategory,
   buildCategoryTrendSeries,
+  computeBudgetProgress,
+  computeCardCycleSummary,
   computeSummaryStats,
   expensesToCsv,
   filterExpenses,
-  isExcludedFromSpendTotals
+  isExcludedFromSpendTotals,
+  parseCsvExpenses
 } from "./analytics.js";
 import {
   addExpense,
   deleteExpense,
   formatFirebaseError,
+  importExpensesBatch,
   saveUserProfile,
   sendPasswordReset,
   signInWithEmail,
@@ -46,9 +50,18 @@ const state = {
   profile: {
     displayName: "",
     currency: "INR",
-    customCategories: []
+    customCategories: [],
+    hiddenDefaultCategories: [],
+    settlementCategories: [],
+    monthlyBudget: 0,
+    categoryBudgets: {},
+    cardStatementDay: 0,
+    recurringTemplates: []
   },
   draftCustomCategories: [],
+  draftHiddenDefaults: [],
+  draftSettlementCategories: [],
+  draftCategoryBudgets: {},
   expenses: [],
   loadingExpenses: false,
   period: "day", // "day" | "week" | "month" | "6months" | "custom"
@@ -56,6 +69,13 @@ const state = {
   filterStartDate: getTodayLocalISO(),
   filterEndDate: getTodayLocalISO(),
   filterCategory: "ALL",
+  filterPaymentMethod: "ALL",
+  filterSearch: "",
+  sortBy: "date",
+  sortDir: "desc",
+  visibleLimit: 25,
+  historyWindow: "18m",
+  pendingCsvRows: [],
   trendGranularity: "daily", // "daily" | "monthly"
   trendChartType: "line", // "line" | "bar"
   pendingDeleteId: null,
@@ -96,6 +116,8 @@ const el = {
   expenseForm: document.getElementById("expenseForm"),
   expenseDate: document.getElementById("expenseDate"),
   resetDateTodayBtn: document.getElementById("resetDateTodayBtn"),
+  openRecurringBtn: document.getElementById("openRecurringBtn"),
+  quickFillChips: document.getElementById("quickFillChips"),
   expenseAmount: document.getElementById("expenseAmount"),
   amountCurrencyLabel: document.getElementById("amountCurrencyLabel"),
   amountCurrencySymbol: document.getElementById("amountCurrencySymbol"),
@@ -123,7 +145,25 @@ const el = {
   filterStartDate: document.getElementById("filterStartDate"),
   filterEndDate: document.getElementById("filterEndDate"),
   filterCategory: document.getElementById("filterCategory"),
+  filterPaymentMethod: document.getElementById("filterPaymentMethod"),
+  filterSearch: document.getElementById("filterSearch"),
+  historyWindowSelect: document.getElementById("historyWindowSelect"),
+  importCsvInput: document.getElementById("importCsvInput"),
+  importCsvBtn: document.getElementById("importCsvBtn"),
   exportCsvBtn: document.getElementById("exportCsvBtn"),
+
+  budgetSummarySubtitle: document.getElementById("budgetSummarySubtitle"),
+  openBudgetSettingsBtn: document.getElementById("openBudgetSettingsBtn"),
+  overallBudgetWrap: document.getElementById("overallBudgetWrap"),
+  overallBudgetText: document.getElementById("overallBudgetText"),
+  overallBudgetFill: document.getElementById("overallBudgetFill"),
+  categoryBudgetList: document.getElementById("categoryBudgetList"),
+  budgetEmptyHint: document.getElementById("budgetEmptyHint"),
+  cardCycleDates: document.getElementById("cardCycleDates"),
+  quickPayCardBillBtn: document.getElementById("quickPayCardBillBtn"),
+  cardCycleSpendValue: document.getElementById("cardCycleSpendValue"),
+  cardCycleCountMeta: document.getElementById("cardCycleCountMeta"),
+  cardCycleBillsPaidValue: document.getElementById("cardCycleBillsPaidValue"),
 
   breakdownSubtitle: document.getElementById("breakdownSubtitle"),
   categoryDonutChart: document.getElementById("categoryDonutChart"),
@@ -142,6 +182,10 @@ const el = {
   expenseEmptyState: document.getElementById("expenseEmptyState"),
   expenseTableWrap: document.getElementById("expenseTableWrap"),
   expenseTableBody: document.getElementById("expenseTableBody"),
+  sortDateBtn: document.getElementById("sortDateBtn"),
+  sortAmountBtn: document.getElementById("sortAmountBtn"),
+  loadMoreWrap: document.getElementById("loadMoreWrap"),
+  loadMoreBtn: document.getElementById("loadMoreBtn"),
 
   editExpenseDialog: document.getElementById("editExpenseDialog"),
   editExpenseForm: document.getElementById("editExpenseForm"),
@@ -163,11 +207,33 @@ const el = {
   settingsForm: document.getElementById("settingsForm"),
   settingsDisplayName: document.getElementById("settingsDisplayName"),
   settingsCurrency: document.getElementById("settingsCurrency"),
+  settingsMonthlyBudget: document.getElementById("settingsMonthlyBudget"),
+  settingsCardStatementDay: document.getElementById("settingsCardStatementDay"),
+  defaultCategoryToggles: document.getElementById("defaultCategoryToggles"),
   newCustomCategoryInput: document.getElementById("newCustomCategoryInput"),
   addCustomCategoryBtn: document.getElementById("addCustomCategoryBtn"),
   customCategoryList: document.getElementById("customCategoryList"),
+  categoryBudgetInputs: document.getElementById("categoryBudgetInputs"),
   settingsError: document.getElementById("settingsError"),
   saveSettingsBtn: document.getElementById("saveSettingsBtn"),
+
+  recurringDialog: document.getElementById("recurringDialog"),
+  recurringAddForm: document.getElementById("recurringAddForm"),
+  recurringCategory: document.getElementById("recurringCategory"),
+  recurringAmount: document.getElementById("recurringAmount"),
+  recurringMethod: document.getElementById("recurringMethod"),
+  recurringDay: document.getElementById("recurringDay"),
+  recurringNote: document.getElementById("recurringNote"),
+  recurringList: document.getElementById("recurringList"),
+  recurringError: document.getElementById("recurringError"),
+  logAllRecurringBtn: document.getElementById("logAllRecurringBtn"),
+
+  importCsvDialog: document.getElementById("importCsvDialog"),
+  importCsvSummary: document.getElementById("importCsvSummary"),
+  importCsvErrors: document.getElementById("importCsvErrors"),
+  importCsvPreviewWrap: document.getElementById("importCsvPreviewWrap"),
+  importCsvPreviewBody: document.getElementById("importCsvPreviewBody"),
+  confirmImportCsvBtn: document.getElementById("confirmImportCsvBtn"),
 
   resetPasswordDialog: document.getElementById("resetPasswordDialog"),
   resetPasswordForm: document.getElementById("resetPasswordForm"),
@@ -179,15 +245,22 @@ const el = {
 };
 
 function getAllCategories() {
-  const seen = new Set(DEFAULT_CATEGORIES);
-  const merged = [...DEFAULT_CATEGORIES];
+  const hiddenSet = new Set(state.profile.hiddenDefaultCategories || []);
+  const seen = new Set();
+  const merged = [];
+  for (const cat of DEFAULT_CATEGORIES) {
+    if (!hiddenSet.has(cat) && !seen.has(cat)) {
+      seen.add(cat);
+      merged.push(cat);
+    }
+  }
   for (const cat of state.profile.customCategories || []) {
     if (cat && !seen.has(cat)) {
       seen.add(cat);
       merged.push(cat);
     }
   }
-  return merged;
+  return merged.length > 0 ? merged : ["Other"];
 }
 
 function showAlert(target, message) {
@@ -229,7 +302,7 @@ function toggleTheme() {
 
 function populateCategorySelects() {
   const categories = getAllCategories();
-  const selects = [el.expenseCategory, el.editExpenseCategory];
+  const selects = [el.expenseCategory, el.editExpenseCategory, el.recurringCategory].filter(Boolean);
 
   for (const select of selects) {
     const prev = select.value;
@@ -408,9 +481,15 @@ function renderExpenseTable(filtered, allCategories, currency) {
   el.expenseEmptyState.hidden = true;
   el.expenseTableWrap.hidden = false;
 
-  for (const item of filtered) {
+  const visibleItems = filtered.slice(0, state.visibleLimit);
+  el.loadMoreWrap.hidden = filtered.length <= state.visibleLimit;
+  if (!el.loadMoreWrap.hidden) {
+    el.loadMoreBtn.textContent = `Show more (${filtered.length - state.visibleLimit} remaining)`;
+  }
+
+  for (const item of visibleItems) {
     const tr = document.createElement("tr");
-    const isSettlement = isExcludedFromSpendTotals(item);
+    const isSettlement = isExcludedFromSpendTotals(item, state.profile.settlementCategories);
     if (isSettlement) {
       tr.className = "is-settlement-row";
     }
@@ -485,20 +564,138 @@ function renderExpenseTable(filtered, allCategories, currency) {
   }
 }
 
+function renderQuickFillChips() {
+  if (!el.quickFillChips) return;
+  el.quickFillChips.replaceChildren();
+  const seen = new Set();
+  const presets = [];
+
+  for (const item of state.expenses) {
+    if (!item.note) continue;
+    const key = `${item.category}|${item.note.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    presets.push({
+      category: item.category,
+      amount: item.amount,
+      paymentMethod: item.paymentMethod || "cash_bank",
+      note: item.note
+    });
+    if (presets.length >= 4) break;
+  }
+
+  el.quickFillChips.hidden = presets.length === 0;
+  for (const preset of presets) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "quick-chip";
+    btn.textContent = `${preset.note} (${preset.category})`;
+    btn.addEventListener("click", () => {
+      if (Array.from(el.expenseCategory.options).some((o) => o.value === preset.category)) {
+        el.expenseCategory.value = preset.category;
+      }
+      el.expenseAmount.value = String(preset.amount);
+      el.expensePaymentMethod.value = preset.paymentMethod;
+      el.expenseNote.value = preset.note;
+      el.expenseIsSettlement.checked = isSettlementCategory(
+        el.expenseCategory.value,
+        state.profile.settlementCategories
+      );
+      el.expenseAmount.focus();
+    });
+    el.quickFillChips.appendChild(btn);
+  }
+}
+
+function renderBudgetAndCycleSection(todayISO, currency) {
+  const settlementCats = state.profile.settlementCategories || [];
+  const budgetData = computeBudgetProgress(
+    state.expenses,
+    todayISO,
+    state.profile.monthlyBudget,
+    state.profile.categoryBudgets,
+    settlementCats
+  );
+
+  const hasAnyBudget = Boolean(budgetData.overall || budgetData.categories.length > 0);
+  el.budgetEmptyHint.hidden = hasAnyBudget;
+  el.overallBudgetWrap.hidden = !budgetData.overall;
+
+  if (budgetData.overall) {
+    const { spent, budget, percentage, status } = budgetData.overall;
+    el.overallBudgetText.textContent = `${formatCurrency(spent, currency)} / ${formatCurrency(budget, currency)} (${percentage.toFixed(0)}%)`;
+    el.overallBudgetFill.style.width = `${Math.min(100, percentage)}%`;
+    el.overallBudgetFill.className = `budget-fill${status === "over" ? " is-over" : status === "warn" ? " is-warn" : ""}`;
+    el.budgetSummarySubtitle.textContent = `${formatMonthLabel(todayISO.slice(0, 7))} spending vs. limits`;
+  } else {
+    el.budgetSummarySubtitle.textContent = "Set monthly & category limits in Settings";
+  }
+
+  el.categoryBudgetList.replaceChildren();
+  for (const cat of budgetData.categories) {
+    const li = document.createElement("li");
+    li.className = "budget-cat-item";
+    const meta = document.createElement("div");
+    meta.className = "budget-row-meta";
+    const name = document.createElement("span");
+    name.className = "budget-label";
+    name.textContent = cat.category;
+    const figs = document.createElement("span");
+    figs.className = "budget-figures";
+    figs.textContent = `${formatCurrency(cat.spent, currency)} / ${formatCurrency(cat.budget, currency)}`;
+    meta.append(name, figs);
+
+    const track = document.createElement("div");
+    track.className = "budget-track";
+    const fill = document.createElement("div");
+    fill.className = `budget-fill${cat.status === "over" ? " is-over" : cat.status === "warn" ? " is-warn" : ""}`;
+    fill.style.width = `${Math.min(100, cat.percentage)}%`;
+    track.appendChild(fill);
+
+    li.append(meta, track);
+    el.categoryBudgetList.appendChild(li);
+  }
+
+  const cycle = computeCardCycleSummary(
+    state.expenses,
+    todayISO,
+    state.profile.cardStatementDay,
+    settlementCats
+  );
+  el.cardCycleDates.textContent = `${formatDisplayDate(cycle.cycleStart)} – ${formatDisplayDate(cycle.cycleEnd)}`;
+  el.cardCycleSpendValue.textContent = formatCurrency(cycle.cycleCardSpend, currency);
+  el.cardCycleCountMeta.textContent = `${cycle.cycleCardCount} card transaction${cycle.cycleCardCount === 1 ? "" : "s"}`;
+  el.cardCycleBillsPaidValue.textContent = formatCurrency(cycle.cycleBillsPaid, currency);
+
+  el.quickPayCardBillBtn.hidden = cycle.cycleCardSpend <= 0;
+  el.quickPayCardBillBtn.dataset.amount = String(cycle.cycleCardSpend);
+}
+
 function renderDashboard() {
   if (!state.user) return;
   const currency = state.profile.currency || "INR";
   const allCategories = getAllCategories();
+  const settlementCats = state.profile.settlementCategories || [];
   const todayISO = getTodayLocalISO();
   const activeRange = getActiveDateRange();
 
   const filtered = filterExpenses(state.expenses, {
     startDate: activeRange.startDate,
     endDate: activeRange.endDate,
-    category: state.filterCategory
+    category: state.filterCategory,
+    paymentMethod: state.filterPaymentMethod,
+    searchQuery: state.filterSearch,
+    sortBy: state.sortBy,
+    sortDir: state.sortDir
   });
 
-  const stats = computeSummaryStats(state.expenses, filtered, todayISO, allCategories);
+  const stats = computeSummaryStats(
+    state.expenses,
+    filtered,
+    todayISO,
+    allCategories,
+    settlementCats
+  );
 
   el.kpiSelectedLabel.textContent = `${activeRange.label} Total`;
   el.kpiSelectedTotal.textContent = formatCurrency(stats.selectedTotal, currency);
@@ -526,13 +723,22 @@ function renderDashboard() {
     el.kpiTopCategoryMeta.textContent = "No expenses in view";
   }
 
-  el.historySubtitle.textContent = `Showing ${activeRange.label}${state.filterCategory !== "ALL" ? ` · ${state.filterCategory}` : ""}`;
+  renderQuickFillChips();
+  renderBudgetAndCycleSection(todayISO, currency);
+
+  el.sortDateBtn.textContent = `Date ${state.sortBy === "date" ? (state.sortDir === "desc" ? "↓" : "↑") : "↕"}`;
+  el.sortAmountBtn.textContent = `Amount ${state.sortBy === "amount" ? (state.sortDir === "desc" ? "↓" : "↑") : "↕"}`;
+
+  el.historySubtitle.textContent = `Showing ${activeRange.label}${state.filterCategory !== "ALL" ? ` · ${state.filterCategory}` : ""}${state.filterSearch ? ` · "${state.filterSearch}"` : ""}`;
   el.historyCountBadge.textContent = `${filtered.length} item${filtered.length === 1 ? "" : "s"}`;
   renderExpenseTable(filtered, allCategories, currency);
 
   // Category breakdown
-  const includeTransfers = isSettlementCategory(state.filterCategory);
-  const aggregates = aggregateByCategory(filtered, allCategories, { includeTransfers });
+  const includeTransfers = isSettlementCategory(state.filterCategory, settlementCats);
+  const aggregates = aggregateByCategory(filtered, allCategories, {
+    includeTransfers,
+    customSettlementCategories: settlementCats
+  });
   el.breakdownSubtitle.textContent = `Category share for ${activeRange.label}`;
   el.donutEmptyState.hidden = aggregates.length > 0;
   renderBreakdownList(aggregates, currency);
@@ -543,7 +749,9 @@ function renderDashboard() {
   const trendSource = filterExpenses(state.expenses, {
     startDate: trendRange.startDate,
     endDate: trendRange.endDate,
-    category: state.filterCategory
+    category: state.filterCategory,
+    paymentMethod: state.filterPaymentMethod,
+    searchQuery: state.filterSearch
   });
   const trendSeries = buildCategoryTrendSeries(
     trendSource,
@@ -551,7 +759,7 @@ function renderDashboard() {
     trendRange.startDate,
     trendRange.endDate,
     allCategories,
-    { includeTransfers }
+    { includeTransfers, customSettlementCategories: settlementCats }
   );
   el.trendSubtitle.textContent = trendRange.subtitle;
   el.trendEmptyState.hidden = trendSeries.datasets.length > 0;
@@ -598,7 +806,7 @@ function openEditDialog(item) {
   el.editExpenseCategory.value = item.category;
   el.editExpensePaymentMethod.value = item.paymentMethod === "credit_card" ? "credit_card" : "cash_bank";
   el.editExpenseNote.value = item.note || "";
-  el.editExpenseIsSettlement.checked = isExcludedFromSpendTotals(item);
+  el.editExpenseIsSettlement.checked = isExcludedFromSpendTotals(item, state.profile.settlementCategories);
   el.editExpenseDialog.showModal();
 }
 
@@ -609,23 +817,103 @@ function openDeleteDialog(item) {
   el.deleteConfirmDialog.showModal();
 }
 
+function renderDefaultCategoryToggles() {
+  el.defaultCategoryToggles.replaceChildren();
+  const hiddenSet = new Set(state.draftHiddenDefaults);
+  for (const cat of DEFAULT_CATEGORIES) {
+    const label = document.createElement("label");
+    label.className = "default-cat-item";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !hiddenSet.has(cat);
+    cb.addEventListener("change", () => {
+      if (cb.checked) {
+        state.draftHiddenDefaults = state.draftHiddenDefaults.filter((c) => c !== cat);
+      } else if (!state.draftHiddenDefaults.includes(cat)) {
+        state.draftHiddenDefaults.push(cat);
+      }
+      renderCategoryBudgetInputs();
+    });
+    const span = document.createElement("span");
+    span.textContent = cat;
+    label.append(cb, span);
+    el.defaultCategoryToggles.appendChild(label);
+  }
+}
+
 function renderCustomCategoryTags() {
   el.customCategoryList.replaceChildren();
+  const settlementSet = new Set(state.draftSettlementCategories);
   for (const cat of state.draftCustomCategories) {
     const li = document.createElement("li");
     li.className = "tag-chip";
     const span = document.createElement("span");
     span.textContent = cat;
+
+    const settleBtn = document.createElement("button");
+    settleBtn.type = "button";
+    const isSettle = settlementSet.has(cat);
+    settleBtn.className = `tag-chip__toggle${isSettle ? " is-active" : ""}`;
+    settleBtn.textContent = isSettle ? "Settlement ✓" : "Settlement";
+    settleBtn.title = "Toggle whether this category is excluded from expense totals";
+    settleBtn.addEventListener("click", () => {
+      if (state.draftSettlementCategories.includes(cat)) {
+        state.draftSettlementCategories = state.draftSettlementCategories.filter((c) => c !== cat);
+      } else {
+        state.draftSettlementCategories.push(cat);
+      }
+      renderCustomCategoryTags();
+      renderCategoryBudgetInputs();
+    });
+
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.setAttribute("aria-label", `Remove ${cat}`);
     removeBtn.textContent = "✕";
     removeBtn.addEventListener("click", () => {
       state.draftCustomCategories = state.draftCustomCategories.filter((c) => c !== cat);
+      state.draftSettlementCategories = state.draftSettlementCategories.filter((c) => c !== cat);
+      delete state.draftCategoryBudgets[cat];
       renderCustomCategoryTags();
+      renderCategoryBudgetInputs();
     });
-    li.append(span, removeBtn);
+    li.append(span, settleBtn, removeBtn);
     el.customCategoryList.appendChild(li);
+  }
+}
+
+function renderCategoryBudgetInputs() {
+  el.categoryBudgetInputs.replaceChildren();
+  const hiddenSet = new Set(state.draftHiddenDefaults);
+  const settlementSet = new Set(state.draftSettlementCategories);
+  const cats = [
+    ...DEFAULT_CATEGORIES.filter((c) => !hiddenSet.has(c)),
+    ...state.draftCustomCategories
+  ].filter((c) => !isSettlementCategory(c, Array.from(settlementSet)));
+
+  for (const cat of cats) {
+    const wrap = document.createElement("div");
+    wrap.className = "cat-budget-item";
+    const label = document.createElement("label");
+    label.textContent = cat;
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.max = "100000000";
+    input.step = "0.01";
+    input.placeholder = "0";
+    const val = state.draftCategoryBudgets[cat];
+    input.value = val > 0 ? String(val) : "";
+    input.addEventListener("input", () => {
+      const num = Number(input.value);
+      if (Number.isFinite(num) && num > 0) {
+        state.draftCategoryBudgets[cat] = num;
+      } else {
+        delete state.draftCategoryBudgets[cat];
+      }
+    });
+    wrap.append(label, input);
+    el.categoryBudgetInputs.appendChild(wrap);
   }
 }
 
@@ -633,10 +921,103 @@ function openSettingsDialog() {
   showAlert(el.settingsError, "");
   el.settingsDisplayName.value = state.profile.displayName || state.user?.displayName || "";
   el.settingsCurrency.value = state.profile.currency || "INR";
+  el.settingsMonthlyBudget.value = state.profile.monthlyBudget > 0 ? String(state.profile.monthlyBudget) : "";
+  el.settingsCardStatementDay.value = state.profile.cardStatementDay > 0 ? String(state.profile.cardStatementDay) : "";
   state.draftCustomCategories = [...(state.profile.customCategories || [])];
+  state.draftHiddenDefaults = [...(state.profile.hiddenDefaultCategories || [])];
+  state.draftSettlementCategories = [...(state.profile.settlementCategories || [])];
+  state.draftCategoryBudgets = { ...(state.profile.categoryBudgets || {}) };
   el.newCustomCategoryInput.value = "";
+  renderDefaultCategoryToggles();
   renderCustomCategoryTags();
+  renderCategoryBudgetInputs();
   el.settingsDialog.showModal();
+}
+
+function renderRecurringList() {
+  el.recurringList.replaceChildren();
+  const templates = state.profile.recurringTemplates || [];
+  const currency = state.profile.currency || "INR";
+  el.logAllRecurringBtn.disabled = templates.length === 0;
+
+  if (!templates.length) {
+    const li = document.createElement("li");
+    li.className = "muted small-text";
+    li.textContent = "No recurring templates saved yet.";
+    el.recurringList.appendChild(li);
+    return;
+  }
+
+  for (const tpl of templates) {
+    const li = document.createElement("li");
+    li.className = "recurring-item";
+    const info = document.createElement("div");
+    const methodText = tpl.paymentMethod === "credit_card" ? "Credit Card" : "Cash / Bank";
+    info.innerHTML = "";
+    const strong = document.createElement("strong");
+    strong.textContent = `${tpl.category} · ${formatCurrency(tpl.amount, currency)}`;
+    const meta = document.createElement("div");
+    meta.className = "muted small-text";
+    meta.textContent = `Day ${tpl.dayOfMonth} · ${methodText}${tpl.note ? ` · ${tpl.note}` : ""}`;
+    info.append(strong, meta);
+
+    const actions = document.createElement("div");
+    actions.className = "recurring-item__actions";
+
+    const logBtn = document.createElement("button");
+    logBtn.type = "button";
+    logBtn.className = "btn btn--outline btn--sm";
+    logBtn.textContent = "Log Now";
+    logBtn.addEventListener("click", async () => {
+      if (!state.user) return;
+      logBtn.disabled = true;
+      try {
+        const todayISO = getTodayLocalISO();
+        await addExpense(state.user.uid, {
+          date: todayISO,
+          amount: tpl.amount,
+          category: tpl.category,
+          note: tpl.note || "",
+          entryType: tpl.entryType || (isSettlementCategory(tpl.category, state.profile.settlementCategories) ? "transfer" : "expense"),
+          paymentMethod: tpl.paymentMethod || "cash_bank"
+        });
+        showToast(`Logged ${tpl.category} (${formatCurrency(tpl.amount, currency)})`);
+      } catch (err) {
+        showAlert(el.recurringError, formatFirebaseError(err));
+      } finally {
+        logBtn.disabled = false;
+      }
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn--ghost btn--sm";
+    delBtn.textContent = "Delete";
+    delBtn.addEventListener("click", async () => {
+      if (!state.user) return;
+      const next = (state.profile.recurringTemplates || []).filter((t) => t.id !== tpl.id);
+      try {
+        await saveUserProfile(state.user.uid, {
+          ...state.profile,
+          recurringTemplates: next
+        });
+        showToast("Recurring template removed");
+      } catch (err) {
+        showAlert(el.recurringError, formatFirebaseError(err));
+      }
+    });
+
+    actions.append(logBtn, delBtn);
+    li.append(info, actions);
+    el.recurringList.appendChild(li);
+  }
+}
+
+function openRecurringDialog() {
+  showAlert(el.recurringError, "");
+  populateCategorySelects();
+  renderRecurringList();
+  el.recurringDialog.showModal();
 }
 
 function cleanupUserSubscriptions() {
@@ -650,13 +1031,48 @@ function cleanupUserSubscriptions() {
   }
 }
 
+async function startExpensesSubscription(uid) {
+  if (state.unsubExpenses) {
+    state.unsubExpenses();
+    state.unsubExpenses = null;
+  }
+  state.loadingExpenses = true;
+  renderDashboard();
+
+  let sinceDate = "";
+  if (state.historyWindow === "18m") {
+    sinceDate = getLastNMonthsRange(getTodayLocalISO(), 18).start;
+  }
+
+  state.unsubExpenses = await subscribeExpenses(
+    uid,
+    (items) => {
+      state.loadingExpenses = false;
+      state.expenses = items;
+      renderDashboard();
+    },
+    (err) => {
+      state.loadingExpenses = false;
+      showToast(formatFirebaseError(err));
+      renderDashboard();
+    },
+    { sinceDate }
+  );
+}
+
 async function handleUserSignedIn(user) {
   state.user = user;
   state.loadingExpenses = true;
   state.profile = {
     displayName: user.displayName || "",
     currency: "INR",
-    customCategories: []
+    customCategories: [],
+    hiddenDefaultCategories: [],
+    settlementCategories: [],
+    monthlyBudget: 0,
+    categoryBudgets: {},
+    cardStatementDay: 0,
+    recurringTemplates: []
   };
 
   const todayISO = getTodayLocalISO();
@@ -687,6 +1103,21 @@ async function handleUserSignedIn(user) {
             currency: profileData.currency || "INR",
             customCategories: Array.isArray(profileData.customCategories)
               ? profileData.customCategories
+              : [],
+            hiddenDefaultCategories: Array.isArray(profileData.hiddenDefaultCategories)
+              ? profileData.hiddenDefaultCategories
+              : [],
+            settlementCategories: Array.isArray(profileData.settlementCategories)
+              ? profileData.settlementCategories
+              : [],
+            monthlyBudget: Number(profileData.monthlyBudget) || 0,
+            categoryBudgets:
+              profileData.categoryBudgets && typeof profileData.categoryBudgets === "object"
+                ? profileData.categoryBudgets
+                : {},
+            cardStatementDay: Number(profileData.cardStatementDay) || 0,
+            recurringTemplates: Array.isArray(profileData.recurringTemplates)
+              ? profileData.recurringTemplates
               : []
           };
           el.userBadge.textContent = state.profile.displayName
@@ -709,19 +1140,7 @@ async function handleUserSignedIn(user) {
       }
     );
 
-    state.unsubExpenses = await subscribeExpenses(
-      user.uid,
-      (items) => {
-        state.loadingExpenses = false;
-        state.expenses = items;
-        renderDashboard();
-      },
-      (err) => {
-        state.loadingExpenses = false;
-        showToast(formatFirebaseError(err));
-        renderDashboard();
-      }
-    );
+    await startExpensesSubscription(user.uid);
   } catch (err) {
     state.loadingExpenses = false;
     showToast(formatFirebaseError(err));
@@ -867,11 +1286,33 @@ function bindEvents() {
   });
 
   el.expenseCategory.addEventListener("change", () => {
-    el.expenseIsSettlement.checked = isSettlementCategory(el.expenseCategory.value);
+    el.expenseIsSettlement.checked = isSettlementCategory(
+      el.expenseCategory.value,
+      state.profile.settlementCategories
+    );
   });
 
   el.editExpenseCategory.addEventListener("change", () => {
-    el.editExpenseIsSettlement.checked = isSettlementCategory(el.editExpenseCategory.value);
+    el.editExpenseIsSettlement.checked = isSettlementCategory(
+      el.editExpenseCategory.value,
+      state.profile.settlementCategories
+    );
+  });
+
+  el.openBudgetSettingsBtn.addEventListener("click", openSettingsDialog);
+  el.openRecurringBtn.addEventListener("click", openRecurringDialog);
+
+  el.quickPayCardBillBtn.addEventListener("click", () => {
+    const amount = Number(el.quickPayCardBillBtn.dataset.amount) || 0;
+    if (Array.from(el.expenseCategory.options).some((o) => o.value === "Credit Card Bills")) {
+      el.expenseCategory.value = "Credit Card Bills";
+    }
+    el.expensePaymentMethod.value = "cash_bank";
+    el.expenseIsSettlement.checked = true;
+    el.expenseDate.value = getTodayLocalISO();
+    el.expenseAmount.value = amount > 0 ? amount.toFixed(2) : "";
+    el.expenseNote.value = "Credit card bill payment";
+    el.expenseAmount.focus();
   });
 
   el.expenseForm.addEventListener("submit", async (e) => {
@@ -911,7 +1352,10 @@ function bindEvents() {
       });
       el.expenseAmount.value = "";
       el.expenseNote.value = "";
-      el.expenseIsSettlement.checked = isSettlementCategory(el.expenseCategory.value);
+      el.expenseIsSettlement.checked = isSettlementCategory(
+        el.expenseCategory.value,
+        state.profile.settlementCategories
+      );
       showToast(
         entryType === "transfer"
           ? `Saved ${category} settlement (excluded from spend totals)`
@@ -945,6 +1389,43 @@ function bindEvents() {
 
   el.filterCategory.addEventListener("change", () => {
     state.filterCategory = el.filterCategory.value || "ALL";
+    state.visibleLimit = 25;
+    renderDashboard();
+  });
+
+  el.filterPaymentMethod.addEventListener("change", () => {
+    state.filterPaymentMethod = el.filterPaymentMethod.value || "ALL";
+    state.visibleLimit = 25;
+    renderDashboard();
+  });
+
+  el.filterSearch.addEventListener("input", () => {
+    state.filterSearch = el.filterSearch.value || "";
+    state.visibleLimit = 25;
+    renderDashboard();
+  });
+
+  el.historyWindowSelect.addEventListener("change", () => {
+    state.historyWindow = el.historyWindowSelect.value || "18m";
+    if (state.user) {
+      startExpensesSubscription(state.user.uid).catch((err) => showToast(formatFirebaseError(err)));
+    }
+  });
+
+  const toggleSort = (col) => {
+    if (state.sortBy === col) {
+      state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
+    } else {
+      state.sortBy = col;
+      state.sortDir = "desc";
+    }
+    renderDashboard();
+  };
+  el.sortDateBtn.addEventListener("click", () => toggleSort("date"));
+  el.sortAmountBtn.addEventListener("click", () => toggleSort("amount"));
+
+  el.loadMoreBtn.addEventListener("click", () => {
+    state.visibleLimit += 25;
     renderDashboard();
   });
 
@@ -961,7 +1442,11 @@ function bindEvents() {
     const filtered = filterExpenses(state.expenses, {
       startDate: activeRange.startDate,
       endDate: activeRange.endDate,
-      category: state.filterCategory
+      category: state.filterCategory,
+      paymentMethod: state.filterPaymentMethod,
+      searchQuery: state.filterSearch,
+      sortBy: state.sortBy,
+      sortDir: state.sortDir
     });
     if (!filtered.length) {
       showToast("No expenses in the current view to export.");
@@ -978,6 +1463,131 @@ function bindEvents() {
     link.remove();
     URL.revokeObjectURL(url);
     showToast("CSV exported");
+  });
+
+  el.importCsvBtn.addEventListener("click", () => {
+    el.importCsvInput.value = "";
+    el.importCsvInput.click();
+  });
+
+  el.importCsvInput.addEventListener("change", async () => {
+    const file = el.importCsvInput.files && el.importCsvInput.files[0];
+    if (!file) return;
+    const text = await file.text();
+    const { rows, errors } = parseCsvExpenses(text);
+    state.pendingCsvRows = rows;
+    el.importCsvSummary.textContent = `Found ${rows.length} valid row${rows.length === 1 ? "" : "s"} in ${file.name}.`;
+    showAlert(el.importCsvErrors, errors.length ? errors.slice(0, 5).join(" ") : "");
+    el.importCsvPreviewBody.replaceChildren();
+    el.importCsvPreviewWrap.hidden = rows.length === 0;
+    el.confirmImportCsvBtn.disabled = rows.length === 0;
+    el.confirmImportCsvBtn.textContent = `Import ${rows.length} Row${rows.length === 1 ? "" : "s"}`;
+
+    const currency = state.profile.currency || "INR";
+    for (const r of rows.slice(0, 10)) {
+      const tr = document.createElement("tr");
+      const c1 = document.createElement("td");
+      c1.textContent = r.date;
+      const c2 = document.createElement("td");
+      c2.textContent = r.category;
+      const c3 = document.createElement("td");
+      c3.textContent = r.entryType === "transfer" ? "Settlement" : "Expense";
+      const c4 = document.createElement("td");
+      c4.className = "num-col";
+      c4.textContent = formatCurrency(r.amount, currency);
+      const c5 = document.createElement("td");
+      c5.textContent = r.note || "—";
+      tr.append(c1, c2, c3, c4, c5);
+      el.importCsvPreviewBody.appendChild(tr);
+    }
+    el.importCsvDialog.showModal();
+  });
+
+  el.confirmImportCsvBtn.addEventListener("click", async () => {
+    if (!state.user || !state.pendingCsvRows.length) return;
+    el.confirmImportCsvBtn.disabled = true;
+    try {
+      const count = await importExpensesBatch(state.user.uid, state.pendingCsvRows);
+      state.pendingCsvRows = [];
+      el.importCsvDialog.close();
+      showToast(`Imported ${count} expense${count === 1 ? "" : "s"}`);
+    } catch (err) {
+      showAlert(el.importCsvErrors, formatFirebaseError(err));
+    } finally {
+      el.confirmImportCsvBtn.disabled = false;
+    }
+  });
+
+  el.recurringAddForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAlert(el.recurringError, "");
+    if (!state.user) return;
+    const category = el.recurringCategory.value;
+    const amount = Number(el.recurringAmount.value);
+    const paymentMethod = el.recurringMethod.value || "cash_bank";
+    const dayOfMonth = Math.min(31, Math.max(1, Math.floor(Number(el.recurringDay.value) || 1)));
+    const note = el.recurringNote.value.trim();
+    if (!category || !Number.isFinite(amount) || amount <= 0) {
+      showAlert(el.recurringError, "Select a category and enter a valid amount.");
+      return;
+    }
+    const existing = state.profile.recurringTemplates || [];
+    if (existing.length >= 20) {
+      showAlert(el.recurringError, "Maximum of 20 recurring templates allowed.");
+      return;
+    }
+    const next = [
+      ...existing,
+      {
+        id: Math.random().toString(36).slice(2, 10),
+        category,
+        amount: Math.round(amount * 100) / 100,
+        paymentMethod,
+        entryType: isSettlementCategory(category, state.profile.settlementCategories) ? "transfer" : "expense",
+        note,
+        dayOfMonth
+      }
+    ];
+    try {
+      await saveUserProfile(state.user.uid, { ...state.profile, recurringTemplates: next });
+      el.recurringAmount.value = "";
+      el.recurringNote.value = "";
+      renderRecurringList();
+      showToast("Recurring template saved");
+    } catch (err) {
+      showAlert(el.recurringError, formatFirebaseError(err));
+    }
+  });
+
+  el.logAllRecurringBtn.addEventListener("click", async () => {
+    if (!state.user) return;
+    const templates = state.profile.recurringTemplates || [];
+    if (!templates.length) return;
+    el.logAllRecurringBtn.disabled = true;
+    try {
+      const todayISO = getTodayLocalISO();
+      const [year, month] = todayISO.split("-").map(Number);
+      const lastDay = new Date(year, month, 0, 12, 0, 0, 0).getDate();
+      const items = templates.map((tpl) => {
+        const d = String(Math.min(tpl.dayOfMonth || 1, lastDay)).padStart(2, "0");
+        const date = `${year}-${String(month).padStart(2, "0")}-${d}`;
+        return {
+          date,
+          amount: tpl.amount,
+          category: tpl.category,
+          note: tpl.note || "",
+          entryType: tpl.entryType || "expense",
+          paymentMethod: tpl.paymentMethod || "cash_bank"
+        };
+      });
+      const count = await importExpensesBatch(state.user.uid, items);
+      el.recurringDialog.close();
+      showToast(`Logged ${count} recurring bill${count === 1 ? "" : "s"}`);
+    } catch (err) {
+      showAlert(el.recurringError, formatFirebaseError(err));
+    } finally {
+      el.logAllRecurringBtn.disabled = false;
+    }
   });
 
   el.editExpenseForm.addEventListener("submit", async (e) => {
@@ -1059,6 +1669,7 @@ function bindEvents() {
     state.draftCustomCategories.push(raw);
     el.newCustomCategoryInput.value = "";
     renderCustomCategoryTags();
+    renderCategoryBudgetInputs();
   });
 
   el.settingsForm.addEventListener("submit", async (e) => {
@@ -1070,12 +1681,28 @@ function bindEvents() {
       showAlert(el.settingsError, "Display name cannot be empty.");
       return;
     }
+    const monthlyBudget = Number(el.settingsMonthlyBudget.value) || 0;
+    const cardStatementDay = Number(el.settingsCardStatementDay.value) || 0;
+    if (monthlyBudget < 0 || monthlyBudget > 100000000) {
+      showAlert(el.settingsError, "Monthly budget must be between 0 and 100,000,000.");
+      return;
+    }
+    if (cardStatementDay < 0 || cardStatementDay > 31) {
+      showAlert(el.settingsError, "Statement closing day must be 0 (calendar month) or 1–31.");
+      return;
+    }
     el.saveSettingsBtn.disabled = true;
     try {
       await saveUserProfile(state.user.uid, {
         displayName,
         currency: el.settingsCurrency.value,
-        customCategories: state.draftCustomCategories
+        customCategories: state.draftCustomCategories,
+        hiddenDefaultCategories: state.draftHiddenDefaults,
+        settlementCategories: state.draftSettlementCategories,
+        monthlyBudget,
+        categoryBudgets: state.draftCategoryBudgets,
+        cardStatementDay,
+        recurringTemplates: state.profile.recurringTemplates || []
       });
       el.settingsDialog.close();
       showToast("Settings saved");

@@ -8,6 +8,7 @@ import {
   enumerateDays,
   enumerateMonths,
   formatCurrency,
+  getBillingCycleRange,
   getLastNMonthsRange,
   getMonthRange,
   getTodayLocalISO,
@@ -17,11 +18,14 @@ import {
 import {
   aggregateByCategory,
   buildCategoryTrendSeries,
+  computeBudgetProgress,
+  computeCardCycleSummary,
   computeSummaryStats,
   escapeCsvCell,
   expensesToCsv,
   filterExpenses,
-  isExcludedFromSpendTotals
+  isExcludedFromSpendTotals,
+  parseCsvExpenses
 } from "../js/analytics.js";
 
 const results = [];
@@ -204,6 +208,75 @@ test("Credit Card Bills settlements are excluded from spend totals to prevent do
 
   const csv = expensesToCsv(filtered, "INR");
   assert(csv.includes("Bill Settlement (Excluded)") && csv.includes("Credit Card"), "CSV labels settlements and payment methods");
+});
+
+test("filterExpenses supports paymentMethod, searchQuery, and amount sorting", () => {
+  const sample = [
+    { id: "1", date: "2026-12-01", amount: 120, category: "Food & Dining", paymentMethod: "credit_card", note: "Coffee" },
+    { id: "2", date: "2026-12-02", amount: 450, category: "Transport", paymentMethod: "cash_bank", note: "Metro pass" },
+    { id: "3", date: "2026-12-03", amount: 250, category: "Groceries", paymentMethod: "credit_card", note: "Fresh veggies" }
+  ];
+
+  const cardOnly = filterExpenses(sample, { paymentMethod: "credit_card" });
+  assertEqual(cardOnly.length, 2, "2 credit card entries");
+
+  const searchRes = filterExpenses(sample, { searchQuery: "metro" });
+  assertEqual(searchRes.length, 1, "Search matches note");
+  assertEqual(searchRes[0].id, "2", "Matched Metro pass");
+
+  const byAmountAsc = filterExpenses(sample, { sortBy: "amount", sortDir: "asc" });
+  assertEqual(byAmountAsc.map((x) => x.id).join(","), "1,3,2", "Sorted by amount ascending");
+});
+
+test("getBillingCycleRange, computeBudgetProgress, and computeCardCycleSummary work accurately", () => {
+  const c1 = getBillingCycleRange("2026-12-20", 15);
+  assertEqual(c1.start, "2026-12-16", "Cycle starts day after previous close");
+  assertEqual(c1.end, "2027-01-15", "Cycle ends on next month close");
+
+  const c2 = getBillingCycleRange("2026-12-10", 15);
+  assertEqual(c2.start, "2026-11-16", "Cycle before close starts in Nov");
+  assertEqual(c2.end, "2026-12-15", "Cycle before close ends Dec 15");
+
+  const expenses = [
+    { date: "2026-12-02", amount: 850, category: "Groceries", paymentMethod: "credit_card", entryType: "expense" },
+    { date: "2026-12-04", amount: 200, category: "Transport", paymentMethod: "cash_bank", entryType: "expense" },
+    { date: "2026-12-05", amount: 850, category: "HDFC Card Bill", paymentMethod: "cash_bank", entryType: "transfer" }
+  ];
+
+  assertEqual(isSettlementCategory("HDFC Card Bill", ["HDFC Card Bill"]), true, "Custom settlement category detected");
+
+  const budgets = computeBudgetProgress(
+    expenses,
+    "2026-12-05",
+    1000,
+    { Groceries: 1000, Transport: 150 },
+    ["HDFC Card Bill"]
+  );
+  assertEqual(budgets.overall.spent, 1050, "Overall spent excludes transfer");
+  assertEqual(budgets.overall.status, "over", "Overall budget is over 100%");
+  const groc = budgets.categories.find((c) => c.category === "Groceries");
+  assertEqual(groc.status, "warn", "Groceries at 85% is warn");
+
+  const cycle = computeCardCycleSummary(expenses, "2026-12-05", 15, ["HDFC Card Bill"]);
+  assertEqual(cycle.cycleCardSpend, 850, "Card spend in cycle");
+  assertEqual(cycle.cycleBillsPaid, 850, "Bills paid in cycle");
+});
+
+test("parseCsvExpenses parses exported rows and reports invalid rows", () => {
+  const csv = [
+    "Date,Category,Type,Payment Method,Amount (INR),Note",
+    '2026-12-01,Groceries,Expense,Credit Card,450.50,"Milk, Bread"',
+    "2026-12-02,Credit Card Bills,Bill Settlement (Excluded),Cash / Bank,450.50,'=Pay",
+    "bad-date,Shopping,Expense,Cash / Bank,100,Oops"
+  ].join("\n");
+
+  const { rows, errors } = parseCsvExpenses(csv);
+  assertEqual(rows.length, 2, "2 valid rows parsed");
+  assertEqual(errors.length, 1, "1 invalid row reported");
+  assertEqual(rows[0].paymentMethod, "credit_card", "Credit Card parsed");
+  assertEqual(rows[0].note, "Milk, Bread", "Quoted comma preserved");
+  assertEqual(rows[1].entryType, "transfer", "Settlement parsed as transfer");
+  assertEqual(rows[1].note, "=Pay", "Formula-injection prefix stripped");
 });
 
 const summaryEl = document.getElementById("testSummary");
