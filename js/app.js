@@ -762,7 +762,17 @@ function openEditDialog(item) {
   el.editExpenseId.value = item.id;
   el.editExpenseDate.value = item.date;
   el.editExpenseAmount.value = String(item.amount);
-  el.editExpenseCategory.value = item.category;
+  const categoryName = String(item.category || "").trim();
+  if (
+    categoryName &&
+    !Array.from(el.editExpenseCategory.options).some((opt) => opt.value === categoryName)
+  ) {
+    const fallbackOpt = document.createElement("option");
+    fallbackOpt.value = categoryName;
+    fallbackOpt.textContent = categoryName;
+    el.editExpenseCategory.appendChild(fallbackOpt);
+  }
+  el.editExpenseCategory.value = categoryName;
   el.editExpensePaymentMethod.value = item.paymentMethod === "credit_card" ? "credit_card" : "cash_bank";
   el.editExpenseNote.value = item.note || "";
   el.editExpenseIsSettlement.checked = isExcludedFromSpendTotals(item, state.profile.settlementCategories);
@@ -1585,6 +1595,10 @@ function bindEvents() {
     }
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
       showAlert(el.editExpenseError, "Enter a valid amount greater than 0.");
+      return;
+    }
+    if (!category || !category.trim()) {
+      showAlert(el.editExpenseError, "Please select a category.");
       return;
     }
 
