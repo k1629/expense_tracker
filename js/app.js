@@ -121,7 +121,6 @@ const el = {
   expenseDate: document.getElementById("expenseDate"),
   resetDateTodayBtn: document.getElementById("resetDateTodayBtn"),
   openRecurringBtn: document.getElementById("openRecurringBtn"),
-  quickFillChips: document.getElementById("quickFillChips"),
   expenseAmount: document.getElementById("expenseAmount"),
   amountCurrencyLabel: document.getElementById("amountCurrencyLabel"),
   amountCurrencySymbol: document.getElementById("amountCurrencySymbol"),
@@ -568,49 +567,6 @@ function renderExpenseTable(filtered, allCategories, currency) {
   }
 }
 
-function renderQuickFillChips() {
-  if (!el.quickFillChips) return;
-  el.quickFillChips.replaceChildren();
-  const seen = new Set();
-  const presets = [];
-
-  for (const item of state.expenses) {
-    if (!item.note) continue;
-    const key = `${item.category}|${item.note.toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    presets.push({
-      category: item.category,
-      amount: item.amount,
-      paymentMethod: item.paymentMethod || "cash_bank",
-      note: item.note
-    });
-    if (presets.length >= 4) break;
-  }
-
-  el.quickFillChips.hidden = presets.length === 0;
-  for (const preset of presets) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "quick-chip";
-    btn.textContent = `${preset.note} (${preset.category})`;
-    btn.addEventListener("click", () => {
-      if (Array.from(el.expenseCategory.options).some((o) => o.value === preset.category)) {
-        el.expenseCategory.value = preset.category;
-      }
-      el.expenseAmount.value = String(preset.amount);
-      el.expensePaymentMethod.value = preset.paymentMethod;
-      el.expenseNote.value = preset.note;
-      el.expenseIsSettlement.checked = isSettlementCategory(
-        el.expenseCategory.value,
-        state.profile.settlementCategories
-      );
-      el.expenseAmount.focus();
-    });
-    el.quickFillChips.appendChild(btn);
-  }
-}
-
 function renderBudgetAndCycleSection(todayISO, currency) {
   const settlementCats = state.profile.settlementCategories || [];
   const budgetData = computeBudgetProgress(
@@ -727,7 +683,6 @@ function renderDashboard() {
     el.kpiTopCategoryMeta.textContent = "No expenses in view";
   }
 
-  renderQuickFillChips();
   renderBudgetAndCycleSection(todayISO, currency);
 
   el.sortDateBtn.textContent = `Date ${state.sortBy === "date" ? (state.sortDir === "desc" ? "↓" : "↑") : "↕"}`;

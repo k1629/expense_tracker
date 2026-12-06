@@ -1375,32 +1375,6 @@ dialog.modal::backdrop {
   color: #181326;
 }
 
-.quick-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-bottom: 0.75rem;
-}
-
-.quick-chip {
-  border: 1.5px solid var(--border);
-  background: var(--surface-muted);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 0.25rem 0.6rem;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: transform 0.1s ease, background-color 0.12s ease;
-}
-
-.quick-chip:hover {
-  background: var(--accent-lemon);
-  color: #181326;
-  transform: translateY(-1px);
-}
-
 /* Budgets & Card Billing Cycle Strip */
 .insights-strip {
   display: grid;
