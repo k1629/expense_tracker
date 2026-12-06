@@ -28,8 +28,37 @@
     </div>
   </div>
 
-  <!-- Authentication View -->
-  <main id="authView" class="auth-shell">
+  <!-- Short Animated Intro Splash -->
+  <section id="introSplash" class="intro-splash" aria-label="Welcome to Expense Tracker">
+    <div class="intro-card">
+      <div class="intro-stage" aria-hidden="true">
+        <span class="intro-float intro-float--1">☕</span>
+        <span class="intro-float intro-float--2">🛒</span>
+        <span class="intro-float intro-float--3">💳</span>
+        <span class="intro-float intro-float--4">🏠</span>
+        <span class="intro-float intro-float--5">🚗</span>
+        <span class="intro-float intro-float--6">🎟️</span>
+        <div class="intro-logo-ring">
+          <img src="./icons/logo-96.png" alt="" width="64" height="64">
+        </div>
+        <div class="intro-bars">
+          <span class="intro-bar intro-bar--1"></span>
+          <span class="intro-bar intro-bar--2"></span>
+          <span class="intro-bar intro-bar--3"></span>
+          <span class="intro-bar intro-bar--4"></span>
+        </div>
+      </div>
+      <h1 class="intro-title">Expense Tracker</h1>
+      <p id="introTagline" class="intro-tagline">Smart daily spends, budgets &amp; card bills</p>
+      <div class="intro-progress" aria-hidden="true">
+        <div class="intro-progress__fill"></div>
+      </div>
+      <button type="button" id="skipIntroBtn" class="btn btn--outline btn--sm intro-skip">Skip</button>
+    </div>
+  </section>
+
+  <!-- Authentication View (hidden until auth state resolves) -->
+  <main id="authView" class="auth-shell" hidden>
     <section class="auth-card" aria-labelledby="authHeading">
       <div class="auth-brand">
         <div class="brand-mark" aria-hidden="true">

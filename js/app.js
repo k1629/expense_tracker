@@ -76,6 +76,8 @@ const state = {
   visibleLimit: 25,
   historyWindow: "18m",
   pendingCsvRows: [],
+  introDone: false,
+  authResolved: false,
   trendGranularity: "daily", // "daily" | "monthly"
   trendChartType: "line", // "line" | "bar"
   pendingDeleteId: null,
@@ -85,6 +87,8 @@ const state = {
 };
 
 const el = {
+  introSplash: document.getElementById("introSplash"),
+  skipIntroBtn: document.getElementById("skipIntroBtn"),
   setupBanner: document.getElementById("setupBanner"),
   authView: document.getElementById("authView"),
   appView: document.getElementById("appView"),
@@ -1060,8 +1064,26 @@ async function startExpensesSubscription(uid) {
   );
 }
 
+function revealActiveView() {
+  if (!state.introDone || !state.authResolved) return;
+  if (el.introSplash && !el.introSplash.hidden) {
+    el.introSplash.classList.add("is-leaving");
+    window.setTimeout(() => {
+      if (el.introSplash) el.introSplash.hidden = true;
+    }, 260);
+  }
+  if (state.user) {
+    el.authView.hidden = true;
+    el.appView.hidden = false;
+  } else {
+    el.appView.hidden = true;
+    el.authView.hidden = false;
+  }
+}
+
 async function handleUserSignedIn(user) {
   state.user = user;
+  state.authResolved = true;
   state.loadingExpenses = true;
   state.profile = {
     displayName: user.displayName || "",
@@ -1084,12 +1106,11 @@ async function handleUserSignedIn(user) {
   state.filterStartDate = el.filterStartDate.value;
   state.filterEndDate = todayISO;
 
-  el.authView.hidden = true;
-  el.appView.hidden = false;
   el.userBadge.textContent = user.displayName ? `${user.displayName} (${user.email})` : user.email;
   updateCurrencyIndicators();
   populateCategorySelects();
   renderDashboard();
+  revealActiveView();
 
   cleanupUserSubscriptions();
 
@@ -1151,12 +1172,12 @@ async function handleUserSignedIn(user) {
 function handleUserSignedOut() {
   cleanupUserSubscriptions();
   state.user = null;
+  state.authResolved = true;
   state.expenses = [];
   state.loadingExpenses = false;
   showAlert(el.authError, "");
   showAlert(el.authInfo, "");
-  el.appView.hidden = true;
-  el.authView.hidden = false;
+  revealActiveView();
 }
 
 function switchAuthTab(tab) {
@@ -1785,8 +1806,22 @@ async function init() {
   populateCategorySelects();
   bindEvents();
 
+  const finishIntro = () => {
+    if (state.introDone) return;
+    state.introDone = true;
+    revealActiveView();
+  };
+
+  if (el.skipIntroBtn) {
+    el.skipIntroBtn.addEventListener("click", finishIntro);
+  }
+  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.setTimeout(finishIntro, prefersReducedMotion ? 300 : 2250);
+
   if (!isFirebaseConfigured()) {
     el.setupBanner.hidden = false;
+    state.authResolved = true;
+    finishIntro();
     showAlert(
       el.authInfo,
       "Firebase config is not set yet. Add your project credentials in js/firebase-config.js to enable login and cloud sync."
@@ -1804,6 +1839,8 @@ async function init() {
       }
     });
   } catch (err) {
+    state.authResolved = true;
+    finishIntro();
     showAlert(el.authError, formatFirebaseError(err));
   }
 }
