@@ -1745,12 +1745,32 @@ dialog.modal--lg {
   height: 100%;
   width: 0%;
   background: linear-gradient(90deg, var(--primary), var(--accent-lemon), var(--accent-mint));
-  animation: introProgressRun 2.2s linear forwards;
+  animation: introProgressRun 2s linear forwards;
 }
 
-.intro-skip {
-  margin-top: 0.2rem;
-  min-width: 96px;
+.btn--google {
+  gap: 0.55rem;
+}
+
+.google-icon {
+  flex-shrink: 0;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1.5px;
+  background: var(--border-subtle);
 }
 
 @keyframes introPopIn {

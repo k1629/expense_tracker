@@ -113,6 +113,26 @@ export async function signInWithEmail({ email, password }) {
   return credential.user;
 }
 
+export async function signInWithGoogle() {
+  const { auth, authMod } = await ensureFirebase();
+  const provider = new authMod.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    const credential = await authMod.signInWithPopup(auth, provider);
+    return credential.user;
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      await authMod.signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw err;
+  }
+}
+
 export async function sendPasswordReset(email) {
   const { auth, authMod } = await ensureFirebase();
   await authMod.sendPasswordResetEmail(auth, email);

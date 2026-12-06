@@ -33,6 +33,7 @@ import {
   saveUserProfile,
   sendPasswordReset,
   signInWithEmail,
+  signInWithGoogle,
   signOutUser,
   signUpWithEmail,
   subscribeAuthState,
@@ -88,12 +89,12 @@ const state = {
 
 const el = {
   introSplash: document.getElementById("introSplash"),
-  skipIntroBtn: document.getElementById("skipIntroBtn"),
   setupBanner: document.getElementById("setupBanner"),
   authView: document.getElementById("authView"),
   appView: document.getElementById("appView"),
   tabSignIn: document.getElementById("tabSignIn"),
   tabSignUp: document.getElementById("tabSignUp"),
+  googleSignInBtn: document.getElementById("googleSignInBtn"),
   signInForm: document.getElementById("signInForm"),
   signUpForm: document.getElementById("signUpForm"),
   signInEmail: document.getElementById("signInEmail"),
@@ -1161,6 +1162,29 @@ function bindEvents() {
   el.tabSignIn.addEventListener("click", () => switchAuthTab("signin"));
   el.tabSignUp.addEventListener("click", () => switchAuthTab("signup"));
 
+  if (el.googleSignInBtn) {
+    el.googleSignInBtn.addEventListener("click", async () => {
+      showAlert(el.authError, "");
+      showAlert(el.authInfo, "");
+      if (!isFirebaseConfigured()) {
+        showAlert(el.authError, "Configure js/firebase-config.js before signing in.");
+        return;
+      }
+      el.googleSignInBtn.disabled = true;
+      try {
+        await signInWithGoogle();
+      } catch (err) {
+        if (state.user) {
+          showToast(formatFirebaseError(err));
+        } else {
+          showAlert(el.authError, formatFirebaseError(err));
+        }
+      } finally {
+        el.googleSignInBtn.disabled = false;
+      }
+    });
+  }
+
   el.signInForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     showAlert(el.authError, "");
@@ -1781,11 +1805,7 @@ async function init() {
     revealActiveView();
   };
 
-  if (el.skipIntroBtn) {
-    el.skipIntroBtn.addEventListener("click", finishIntro);
-  }
-  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  window.setTimeout(finishIntro, prefersReducedMotion ? 300 : 2250);
+  window.setTimeout(finishIntro, 2000);
 
   if (!isFirebaseConfigured()) {
     el.setupBanner.hidden = false;
