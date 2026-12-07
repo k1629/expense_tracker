@@ -8,7 +8,7 @@ let appInstance = null;
 let authInstance = null;
 let dbInstance = null;
 let aiInstance = null;
-let appCheckInitialized = false;
+let appCheckPromise = null;
 
 async function loadFirebaseSdks() {
   if (!sdkPromise) {
@@ -35,17 +35,6 @@ export async function ensureFirebase() {
   const { appMod, authMod, firestoreMod } = await loadFirebaseSdks();
   if (!appInstance) {
     appInstance = appMod.initializeApp(firebaseConfig);
-    if (AI_CONFIG.appCheckSiteKey && !appCheckInitialized) {
-      appCheckInitialized = true;
-      import(`${FIREBASE_SDK_BASE}/firebase-app-check.js`)
-        .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
-          initializeAppCheck(appInstance, {
-            provider: new ReCaptchaV3Provider(AI_CONFIG.appCheckSiteKey),
-            isTokenAutoRefreshEnabled: true
-          });
-        })
-        .catch(() => {});
-    }
     authInstance = authMod.getAuth(appInstance);
     try {
       dbInstance = firestoreMod.initializeFirestore(appInstance, {
@@ -56,6 +45,19 @@ export async function ensureFirebase() {
     } catch {
       dbInstance = firestoreMod.getFirestore(appInstance);
     }
+  }
+  if (AI_CONFIG.appCheckSiteKey) {
+    if (!appCheckPromise) {
+      appCheckPromise = import(`${FIREBASE_SDK_BASE}/firebase-app-check.js`)
+        .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+          initializeAppCheck(appInstance, {
+            provider: new ReCaptchaV3Provider(AI_CONFIG.appCheckSiteKey),
+            isTokenAutoRefreshEnabled: true
+          });
+        })
+        .catch(() => {});
+    }
+    await appCheckPromise;
   }
   return {
     app: appInstance,
