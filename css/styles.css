@@ -1176,15 +1176,40 @@ dialog.modal::backdrop {
     flex-wrap: wrap;
   }
 
+  .topbar__brand {
+    flex: 1 1 200px;
+  }
+
   .topbar__actions {
-    gap: 0.35rem;
+    gap: 0.4rem;
     flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-end;
   }
 
   .topbar__actions .btn {
-    padding: 0.4rem 0.65rem;
+    padding: 0.45rem 0.7rem;
     font-size: 0.82rem;
-    min-height: 40px;
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  .card__header {
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .header-chip-group {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .chip-btn {
+    min-height: 38px;
+    padding: 0.35rem 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .dashboard {
@@ -1216,6 +1241,39 @@ dialog.modal::backdrop {
   .pill-btn {
     min-height: 44px;
     max-width: 100%;
+  }
+
+  .filter-bar__modes {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+  }
+
+  .filter-bar__modes .pill-btn {
+    width: 100%;
+    text-align: center;
+    padding: 0.45rem 0.5rem;
+    font-size: 0.8rem;
+  }
+
+  .filter-bar__modes .pill-btn:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .chart-controls {
+    width: 100%;
+  }
+
+  .segmented {
+    flex: 1 1 140px;
+    display: flex;
+  }
+
+  .segmented__btn {
+    flex: 1;
+    min-height: 40px;
+    text-align: center;
   }
 
   .form-grid-2,
@@ -1313,9 +1371,6 @@ dialog.modal::backdrop {
     margin-left: 0;
     justify-content: flex-end;
   }
-    gap: 0.75rem;
-    text-align: right !important;
-  }
 
   .expense-table td::before {
     content: attr(data-label);
@@ -1331,6 +1386,30 @@ dialog.modal::backdrop {
     padding-top: 0.45rem;
     margin-top: 0.2rem;
     border-top: 1px solid var(--border);
+  }
+
+  .expense-table td.actions-col::before {
+    display: none;
+  }
+
+  .row-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+
+  .row-actions .btn {
+    width: 100%;
+  }
+
+  .modal__footer {
+    flex-direction: column-reverse;
+    gap: 0.5rem;
+  }
+
+  .modal__footer .btn {
+    width: 100%;
   }
 }
 

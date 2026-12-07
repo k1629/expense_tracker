@@ -12,7 +12,9 @@
   <meta name="apple-mobile-web-app-title" content="Expenses">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="./icons/logo-96.png" fetchpriority="high">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap"></noscript>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -39,7 +41,7 @@
         <span class="intro-float intro-float--5">🚗</span>
         <span class="intro-float intro-float--6">🎟️</span>
         <div class="intro-logo-ring">
-          <img src="./icons/logo-96.png" alt="" width="64" height="64">
+          <img src="./icons/logo-96.png" alt="" width="64" height="64" fetchpriority="high" decoding="sync">
         </div>
         <div class="intro-bars">
           <span class="intro-bar intro-bar--1"></span>
