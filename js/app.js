@@ -904,6 +904,13 @@ function openSettingsDialog() {
   el.settingsDialog.showModal();
 }
 
+function getScheduledDateForCurrentMonth(dayOfMonth, anchorISO = getTodayLocalISO()) {
+  const [year, month] = anchorISO.split("-").map(Number);
+  const lastDay = new Date(year, month, 0, 12, 0, 0, 0).getDate();
+  const clampedDay = Math.min(Math.max(1, Math.floor(Number(dayOfMonth) || 1)), lastDay);
+  return `${year}-${String(month).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+}
+
 function renderRecurringList() {
   el.recurringList.replaceChildren();
   const templates = state.profile.recurringTemplates || [];
@@ -937,21 +944,24 @@ function renderRecurringList() {
     const logBtn = document.createElement("button");
     logBtn.type = "button";
     logBtn.className = "btn btn--outline btn--sm";
-    logBtn.textContent = "Log Now";
+    logBtn.textContent = "Log for Month";
     logBtn.addEventListener("click", async () => {
       if (!state.user) return;
       logBtn.disabled = true;
       try {
-        const todayISO = getTodayLocalISO();
+        const scheduledDate = getScheduledDateForCurrentMonth(tpl.dayOfMonth);
         await addExpense(state.user.uid, {
-          date: todayISO,
+          date: scheduledDate,
           amount: tpl.amount,
           category: tpl.category,
           note: tpl.note || "",
           entryType: tpl.entryType || (isSettlementCategory(tpl.category, state.profile.settlementCategories) ? "transfer" : "expense"),
           paymentMethod: tpl.paymentMethod || "cash_bank"
         });
-        showToast(`Logged ${tpl.category} (${formatCurrency(tpl.amount, currency)})`);
+        if (state.period === "day" && scheduledDate !== (state.filterDate || getTodayLocalISO())) {
+          setPeriodMode("month");
+        }
+        showToast(`Logged ${tpl.category} for ${formatDisplayDate(scheduledDate)}`);
       } catch (err) {
         showAlert(el.recurringError, formatFirebaseError(err));
       } finally {
@@ -1576,23 +1586,20 @@ function bindEvents() {
     el.logAllRecurringBtn.disabled = true;
     try {
       const todayISO = getTodayLocalISO();
-      const [year, month] = todayISO.split("-").map(Number);
-      const lastDay = new Date(year, month, 0, 12, 0, 0, 0).getDate();
-      const items = templates.map((tpl) => {
-        const d = String(Math.min(tpl.dayOfMonth || 1, lastDay)).padStart(2, "0");
-        const date = `${year}-${String(month).padStart(2, "0")}-${d}`;
-        return {
-          date,
-          amount: tpl.amount,
-          category: tpl.category,
-          note: tpl.note || "",
-          entryType: tpl.entryType || "expense",
-          paymentMethod: tpl.paymentMethod || "cash_bank"
-        };
-      });
+      const items = templates.map((tpl) => ({
+        date: getScheduledDateForCurrentMonth(tpl.dayOfMonth, todayISO),
+        amount: tpl.amount,
+        category: tpl.category,
+        note: tpl.note || "",
+        entryType: tpl.entryType || "expense",
+        paymentMethod: tpl.paymentMethod || "cash_bank"
+      }));
       const count = await importExpensesBatch(state.user.uid, items);
       el.recurringDialog.close();
-      showToast(`Logged ${count} recurring bill${count === 1 ? "" : "s"}`);
+      if (state.period === "day") {
+        setPeriodMode("month");
+      }
+      showToast(`Logged ${count} recurring bill${count === 1 ? "" : "s"} for this month`);
     } catch (err) {
       showAlert(el.recurringError, formatFirebaseError(err));
     } finally {
