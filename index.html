@@ -184,37 +184,65 @@
             </div>
           </div>
           <form id="expenseForm" class="expense-form" novalidate>
+            <div class="quick-parse-box">
+              <div class="quick-parse-row">
+                <input id="quickAddInput" type="text" autocomplete="off" placeholder="Quick type or speak: e.g. 250 lunch cc yesterday" aria-label="Quick natural-language expense entry">
+                <button type="button" id="quickVoiceBtn" class="btn btn--outline btn--sm quick-voice-btn" hidden title="Speak expense (e.g. 250 lunch credit card)">
+                  <span aria-hidden="true">🎤</span>
+                  <span id="quickVoiceLabel">Speak</span>
+                </button>
+              </div>
+              <p id="quickParseStatus" class="quick-parse-status" hidden></p>
+            </div>
+
             <div class="form-grid-2">
               <div class="field">
-                <label for="expenseDate">Date</label>
+                <div class="field-label-row">
+                  <label for="expenseDate">Date</label>
+                  <div class="mini-segmented" role="group" aria-label="Quick entry date">
+                    <button type="button" class="mini-segmented__btn is-active" data-entry-date="today">Today</button>
+                    <button type="button" class="mini-segmented__btn" data-entry-date="yesterday">Yesterday</button>
+                  </div>
+                </div>
                 <input id="expenseDate" name="date" type="date" required>
               </div>
               <div class="field">
                 <label for="expenseAmount">Amount (<span id="amountCurrencyLabel">INR</span>)</label>
                 <div class="input-prefix-wrap">
                   <span id="amountCurrencySymbol" class="input-prefix" aria-hidden="true">₹</span>
-                  <input id="expenseAmount" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="100000000" required placeholder="0.00">
+                  <input id="expenseAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required placeholder="0.00 or 120+45">
+                </div>
+                <div class="amount-nudges" role="group" aria-label="Quick amount buttons">
+                  <button type="button" class="nudge-chip" data-amount-nudge="50">+50</button>
+                  <button type="button" class="nudge-chip" data-amount-nudge="100">+100</button>
+                  <button type="button" class="nudge-chip" data-amount-nudge="500">+500</button>
+                  <button type="button" class="nudge-chip nudge-chip--clear" id="clearAmountBtn">Clear</button>
                 </div>
               </div>
             </div>
 
+            <div class="field">
+              <label>Category</label>
+              <div id="categoryPillGrid" class="cat-pill-grid" role="group" aria-label="Select expense category"></div>
+              <select id="expenseCategory" name="category" required hidden></select>
+            </div>
+
             <div class="form-grid-2">
               <div class="field">
-                <label for="expenseCategory">Category</label>
-                <select id="expenseCategory" name="category" required></select>
-              </div>
-              <div class="field">
-                <label for="expensePaymentMethod">Payment Method</label>
-                <select id="expensePaymentMethod" name="paymentMethod">
+                <label>Payment Method</label>
+                <div class="method-segmented" role="group" aria-label="Payment method">
+                  <button type="button" class="method-segmented__btn is-active" data-entry-method="cash_bank">Cash / Bank</button>
+                  <button type="button" class="method-segmented__btn" data-entry-method="credit_card">Credit Card</button>
+                </div>
+                <select id="expensePaymentMethod" name="paymentMethod" hidden>
                   <option value="cash_bank">Cash / Bank</option>
                   <option value="credit_card">Credit Card</option>
                 </select>
               </div>
-            </div>
-
-            <div class="field">
-              <label for="expenseNote">Note (optional)</label>
-              <input id="expenseNote" name="note" type="text" maxlength="120" placeholder="e.g., Groceries, Metro, Coffee">
+              <div class="field">
+                <label for="expenseNote">Note (optional)</label>
+                <input id="expenseNote" name="note" type="text" maxlength="120" placeholder="e.g., Groceries, Metro, Coffee">
+              </div>
             </div>
 
             <label class="checkbox-field" for="expenseIsSettlement">
@@ -681,6 +709,7 @@
     </form>
   </dialog>
 
+  <button type="button" id="fabAddExpense" class="fab-add" hidden aria-label="Jump to Add Expense" title="Quick Add Expense">+</button>
   <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="./js/app.js"></script>

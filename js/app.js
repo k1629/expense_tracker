@@ -42,9 +42,11 @@ import {
   updateExpense
 } from "./firebase-client.js";
 import { renderCategoryDonutChart, renderCategoryTrendChart } from "./charts.js";
+import { evaluateAmountExpression, parseQuickExpenseInput } from "./quick-parse.js";
 
 const THEME_STORAGE_KEY = "expense_tracker_theme";
 const IOS_TIP_DISMISSED_KEY = "expense_tracker_ios_tip_dismissed";
+const LAST_METHOD_STORAGE_KEY = "expense_tracker_last_method";
 
 const state = {
   user: null,
@@ -119,18 +121,28 @@ const el = {
   signOutBtn: document.getElementById("signOutBtn"),
 
   expenseForm: document.getElementById("expenseForm"),
+  quickAddInput: document.getElementById("quickAddInput"),
+  quickVoiceBtn: document.getElementById("quickVoiceBtn"),
+  quickVoiceLabel: document.getElementById("quickVoiceLabel"),
+  quickParseStatus: document.getElementById("quickParseStatus"),
   expenseDate: document.getElementById("expenseDate"),
+  entryDateButtons: Array.from(document.querySelectorAll("[data-entry-date]")),
   resetDateTodayBtn: document.getElementById("resetDateTodayBtn"),
   openRecurringBtn: document.getElementById("openRecurringBtn"),
   expenseAmount: document.getElementById("expenseAmount"),
+  amountNudgeButtons: Array.from(document.querySelectorAll("[data-amount-nudge]")),
+  clearAmountBtn: document.getElementById("clearAmountBtn"),
   amountCurrencyLabel: document.getElementById("amountCurrencyLabel"),
   amountCurrencySymbol: document.getElementById("amountCurrencySymbol"),
+  categoryPillGrid: document.getElementById("categoryPillGrid"),
   expenseCategory: document.getElementById("expenseCategory"),
+  entryMethodButtons: Array.from(document.querySelectorAll("[data-entry-method]")),
   expensePaymentMethod: document.getElementById("expensePaymentMethod"),
   expenseNote: document.getElementById("expenseNote"),
   expenseIsSettlement: document.getElementById("expenseIsSettlement"),
   expenseFormError: document.getElementById("expenseFormError"),
   saveExpenseBtn: document.getElementById("saveExpenseBtn"),
+  fabAddExpense: document.getElementById("fabAddExpense"),
 
   kpiSelectedLabel: document.getElementById("kpiSelectedLabel"),
   kpiSelectedTotal: document.getElementById("kpiSelectedTotal"),
@@ -337,6 +349,128 @@ function populateCategorySelects() {
   el.filterCategory.value =
     prevFilter === "ALL" || categories.includes(prevFilter) ? prevFilter : "ALL";
   state.filterCategory = el.filterCategory.value;
+  renderCategoryPills();
+}
+
+function getOffsetLocalISO(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function syncEntryDatePills() {
+  const val = el.expenseDate.value;
+  const todayISO = getTodayLocalISO();
+  const yesterdayISO = getOffsetLocalISO(-1);
+  for (const btn of el.entryDateButtons) {
+    const mode = btn.dataset.entryDate;
+    const active = (mode === "today" && val === todayISO) || (mode === "yesterday" && val === yesterdayISO);
+    btn.classList.toggle("is-active", active);
+  }
+}
+
+function setEntryDate(isoDate) {
+  el.expenseDate.value = isoDate;
+  syncEntryDatePills();
+}
+
+function setEntryMethod(method, persist = true) {
+  const clean = method === "credit_card" ? "credit_card" : "cash_bank";
+  el.expensePaymentMethod.value = clean;
+  for (const btn of el.entryMethodButtons) {
+    btn.classList.toggle("is-active", btn.dataset.entryMethod === clean);
+  }
+  if (persist) {
+    window.localStorage.setItem(LAST_METHOD_STORAGE_KEY, clean);
+  }
+}
+
+function selectEntryCategory(cat) {
+  if (!cat) return;
+  if (Array.from(el.expenseCategory.options).some((o) => o.value === cat)) {
+    el.expenseCategory.value = cat;
+  }
+  el.expenseIsSettlement.checked = isSettlementCategory(
+    el.expenseCategory.value,
+    state.profile.settlementCategories
+  );
+  renderCategoryPills();
+}
+
+function renderCategoryPills() {
+  if (!el.categoryPillGrid) return;
+  const categories = getAllCategories();
+  const selected = el.expenseCategory.value || categories[0];
+  el.categoryPillGrid.replaceChildren();
+
+  for (const cat of categories) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isActive = cat === selected;
+    btn.className = `cat-select-pill${isActive ? " is-active" : ""}`;
+    btn.setAttribute("aria-pressed", String(isActive));
+
+    const dot = document.createElement("span");
+    dot.className = "cat-dot";
+    dot.style.backgroundColor = isActive ? "#ffffff" : getCategoryColor(cat, categories);
+
+    const text = document.createElement("span");
+    text.textContent = cat;
+
+    btn.append(dot, text);
+    btn.addEventListener("click", () => selectEntryCategory(cat));
+    el.categoryPillGrid.appendChild(btn);
+  }
+}
+
+function applyQuickParse(rawText) {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) {
+    showAlert(el.quickParseStatus, "");
+    return;
+  }
+
+  const parsed = parseQuickExpenseInput(trimmed, {
+    categories: getAllCategories(),
+    todayISO: getTodayLocalISO(),
+    settlementCategories: state.profile.settlementCategories
+  });
+
+  if (parsed.amount !== null) {
+    el.expenseAmount.value = String(parsed.amount);
+  }
+  if (parsed.date) {
+    setEntryDate(parsed.date);
+  }
+  if (parsed.category) {
+    selectEntryCategory(parsed.category);
+  }
+  if (parsed.paymentMethod) {
+    setEntryMethod(parsed.paymentMethod, false);
+  }
+  if (parsed.note) {
+    el.expenseNote.value = parsed.note;
+  }
+
+  const summaryParts = [];
+  if (parsed.amount !== null) {
+    summaryParts.push(formatCurrency(parsed.amount, state.profile.currency || "INR"));
+  }
+  if (parsed.category) summaryParts.push(parsed.category);
+  if (parsed.paymentMethod) {
+    summaryParts.push(parsed.paymentMethod === "credit_card" ? "Credit Card" : "Cash / Bank");
+  }
+  if (parsed.date) summaryParts.push(formatDisplayDate(parsed.date));
+  if (parsed.note) summaryParts.push(`"${parsed.note}"`);
+
+  if (summaryParts.length > 0) {
+    showAlert(el.quickParseStatus, `Auto-filled: ${summaryParts.join(" · ")} — press Enter to save`);
+  } else {
+    showAlert(el.quickParseStatus, "");
+  }
 }
 
 function getActiveDateRange() {
@@ -548,6 +682,32 @@ function renderExpenseTable(filtered, allCategories, currency) {
     const actionWrap = document.createElement("div");
     actionWrap.className = "row-actions";
 
+    const repeatBtn = document.createElement("button");
+    repeatBtn.type = "button";
+    repeatBtn.className = "btn btn--ghost btn--sm";
+    repeatBtn.textContent = "Repeat";
+    repeatBtn.title = "Log this expense again for today";
+    repeatBtn.addEventListener("click", async () => {
+      if (!state.user) return;
+      repeatBtn.disabled = true;
+      try {
+        const todayISO = getTodayLocalISO();
+        await addExpense(state.user.uid, {
+          date: todayISO,
+          amount: item.amount,
+          category: item.category,
+          note: item.note || "",
+          entryType: item.entryType || "expense",
+          paymentMethod: item.paymentMethod || "cash_bank"
+        });
+        showToast(`Repeated ${item.category} (${formatCurrency(item.amount, currency)}) for Today`);
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+      } finally {
+        repeatBtn.disabled = false;
+      }
+    });
+
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "btn btn--ghost btn--sm";
@@ -560,7 +720,7 @@ function renderExpenseTable(filtered, allCategories, currency) {
     deleteBtn.textContent = "Delete";
     deleteBtn.addEventListener("click", () => openDeleteDialog(item));
 
-    actionWrap.append(editBtn, deleteBtn);
+    actionWrap.append(repeatBtn, editBtn, deleteBtn);
     actionsTd.appendChild(actionWrap);
 
     tr.append(dateTd, catTd, noteTd, amountTd, actionsTd);
@@ -1051,9 +1211,14 @@ function revealActiveView() {
   if (state.user) {
     el.authView.hidden = true;
     el.appView.hidden = false;
+    if (el.fabAddExpense) el.fabAddExpense.hidden = false;
+    if (new URLSearchParams(window.location.search).get("quick") === "1" && el.quickAddInput) {
+      el.quickAddInput.focus();
+    }
   } else {
     el.appView.hidden = true;
     el.authView.hidden = false;
+    if (el.fabAddExpense) el.fabAddExpense.hidden = true;
   }
 }
 
@@ -1074,7 +1239,11 @@ async function handleUserSignedIn(user) {
   };
 
   const todayISO = getTodayLocalISO();
-  el.expenseDate.value = todayISO;
+  setEntryDate(todayISO);
+  const savedMethod = window.localStorage.getItem(LAST_METHOD_STORAGE_KEY);
+  if (savedMethod === "credit_card" || savedMethod === "cash_bank") {
+    setEntryMethod(savedMethod, false);
+  }
   el.filterDate.value = todayISO;
   el.filterStartDate.value = getMonthRange(todayISO).start;
   el.filterEndDate.value = todayISO;
@@ -1302,7 +1471,119 @@ function bindEvents() {
   el.settingsBtn.addEventListener("click", openSettingsDialog);
 
   el.resetDateTodayBtn.addEventListener("click", () => {
-    el.expenseDate.value = getTodayLocalISO();
+    setEntryDate(getTodayLocalISO());
+  });
+
+  for (const btn of el.entryDateButtons) {
+    btn.addEventListener("click", () => {
+      setEntryDate(btn.dataset.entryDate === "yesterday" ? getOffsetLocalISO(-1) : getTodayLocalISO());
+    });
+  }
+
+  el.expenseDate.addEventListener("change", syncEntryDatePills);
+
+  for (const btn of el.amountNudgeButtons) {
+    btn.addEventListener("click", () => {
+      const current = evaluateAmountExpression(el.expenseAmount.value) || 0;
+      const added = current + Number(btn.dataset.amountNudge);
+      el.expenseAmount.value = String(Math.round(added * 100) / 100);
+    });
+  }
+
+  if (el.clearAmountBtn) {
+    el.clearAmountBtn.addEventListener("click", () => {
+      el.expenseAmount.value = "";
+      el.expenseAmount.focus();
+    });
+  }
+
+  el.expenseAmount.addEventListener("blur", () => {
+    const evaluated = evaluateAmountExpression(el.expenseAmount.value);
+    if (evaluated !== null) {
+      el.expenseAmount.value = String(evaluated);
+    }
+  });
+
+  for (const btn of el.entryMethodButtons) {
+    btn.addEventListener("click", () => setEntryMethod(btn.dataset.entryMethod, true));
+  }
+
+  if (el.quickAddInput) {
+    el.quickAddInput.addEventListener("input", () => {
+      applyQuickParse(el.quickAddInput.value);
+    });
+    el.quickAddInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyQuickParse(el.quickAddInput.value);
+        el.expenseForm.requestSubmit();
+      }
+    });
+  }
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRec && el.quickVoiceBtn) {
+    el.quickVoiceBtn.hidden = false;
+    let activeRecognition = null;
+    el.quickVoiceBtn.addEventListener("click", () => {
+      if (activeRecognition) {
+        activeRecognition.stop();
+        return;
+      }
+      const recognition = new SpeechRec();
+      activeRecognition = recognition;
+      recognition.lang = navigator.language || "en-IN";
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      el.quickVoiceBtn.classList.add("is-listening");
+      if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Listening…";
+
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results)
+          .map((res) => res[0].transcript)
+          .join(" ")
+          .trim();
+        if (el.quickAddInput) {
+          el.quickAddInput.value = transcript;
+          applyQuickParse(transcript);
+        }
+      };
+      recognition.onerror = () => {
+        showToast("Voice capture unavailable — type directly in Quick Add");
+      };
+      recognition.onend = () => {
+        activeRecognition = null;
+        el.quickVoiceBtn.classList.remove("is-listening");
+        if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Speak";
+        if (el.quickAddInput && el.quickAddInput.value.trim()) {
+          el.quickAddInput.focus();
+        }
+      };
+      recognition.start();
+    });
+  }
+
+  if (el.fabAddExpense) {
+    el.fabAddExpense.addEventListener("click", () => {
+      const card = document.querySelector(".entry-card");
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.setTimeout(() => {
+        if (el.quickAddInput) el.quickAddInput.focus();
+        else el.expenseAmount.focus();
+      }, 150);
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (document.querySelector("dialog[open]") || !state.user) return;
+    if (e.key === "n" || e.key === "/") {
+      e.preventDefault();
+      if (el.quickAddInput) el.quickAddInput.focus();
+      else el.expenseAmount.focus();
+    }
   });
 
   el.expenseCategory.addEventListener("change", () => {
@@ -1324,12 +1605,10 @@ function bindEvents() {
 
   el.quickPayCardBillBtn.addEventListener("click", () => {
     const amount = Number(el.quickPayCardBillBtn.dataset.amount) || 0;
-    if (Array.from(el.expenseCategory.options).some((o) => o.value === "Credit Card Bills")) {
-      el.expenseCategory.value = "Credit Card Bills";
-    }
-    el.expensePaymentMethod.value = "cash_bank";
+    selectEntryCategory("Credit Card Bills");
+    setEntryMethod("cash_bank", false);
     el.expenseIsSettlement.checked = true;
-    el.expenseDate.value = getTodayLocalISO();
+    setEntryDate(getTodayLocalISO());
     el.expenseAmount.value = amount > 0 ? amount.toFixed(2) : "";
     el.expenseNote.value = "Credit card bill payment";
     el.expenseAmount.focus();
@@ -1341,7 +1620,7 @@ function bindEvents() {
     if (!state.user) return;
 
     const date = el.expenseDate.value;
-    const amount = Number(el.expenseAmount.value);
+    const amount = evaluateAmountExpression(el.expenseAmount.value) ?? Number(el.expenseAmount.value);
     const category = el.expenseCategory.value;
     const paymentMethod = el.expensePaymentMethod.value || "cash_bank";
     const entryType = el.expenseIsSettlement.checked ? "transfer" : "expense";
@@ -1370,12 +1649,18 @@ function bindEvents() {
         entryType,
         paymentMethod
       });
+      if (el.quickAddInput) el.quickAddInput.value = "";
+      showAlert(el.quickParseStatus, "");
       el.expenseAmount.value = "";
       el.expenseNote.value = "";
+      setEntryDate(getTodayLocalISO());
       el.expenseIsSettlement.checked = isSettlementCategory(
         el.expenseCategory.value,
         state.profile.settlementCategories
       );
+      if (window.matchMedia("(pointer: fine)").matches && el.quickAddInput) {
+        el.quickAddInput.focus();
+      }
       showToast(
         entryType === "transfer"
           ? `Saved ${category} settlement (excluded from spend totals)`
@@ -1799,7 +2084,11 @@ async function init() {
   applySavedTheme();
   setupPwaSupport();
   const todayISO = getTodayLocalISO();
-  el.expenseDate.value = todayISO;
+  setEntryDate(todayISO);
+  const savedMethod = window.localStorage.getItem(LAST_METHOD_STORAGE_KEY);
+  if (savedMethod === "credit_card" || savedMethod === "cash_bank") {
+    setEntryMethod(savedMethod, false);
+  }
   el.filterDate.value = todayISO;
   el.filterStartDate.value = getMonthRange(todayISO).start;
   el.filterEndDate.value = todayISO;

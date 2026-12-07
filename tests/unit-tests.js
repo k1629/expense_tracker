@@ -27,6 +27,10 @@ import {
   isExcludedFromSpendTotals,
   parseCsvExpenses
 } from "../js/analytics.js";
+import {
+  evaluateAmountExpression,
+  parseQuickExpenseInput
+} from "../js/quick-parse.js";
 
 const results = [];
 
@@ -277,6 +281,38 @@ test("parseCsvExpenses parses exported rows and reports invalid rows", () => {
   assertEqual(rows[0].note, "Milk, Bread", "Quoted comma preserved");
   assertEqual(rows[1].entryType, "transfer", "Settlement parsed as transfer");
   assertEqual(rows[1].note, "=Pay", "Formula-injection prefix stripped");
+});
+
+test("evaluateAmountExpression evaluates inline +/- math safely", () => {
+  assertEqual(evaluateAmountExpression("120+45"), 165, "Simple addition");
+  assertEqual(evaluateAmountExpression("500 - 50 + 25.50"), 475.5, "Mixed +/- with decimals");
+  assertEqual(evaluateAmountExpression("abc"), null, "Rejects non-numeric text");
+});
+
+test("parseQuickExpenseInput parses natural language, dates, math, and payment methods", () => {
+  const opts = {
+    categories: DEFAULT_CATEGORIES,
+    todayISO: "2026-12-07",
+    settlementCategories: ["Credit Card Bills"]
+  };
+
+  const p1 = parseQuickExpenseInput("spent 250 on lunch with credit card yesterday", opts);
+  assertEqual(p1.amount, 250, "NLP amount");
+  assertEqual(p1.category, "Food & Dining", "NLP category");
+  assertEqual(p1.paymentMethod, "credit_card", "NLP credit card");
+  assertEqual(p1.date, "2026-12-06", "NLP yesterday date");
+  assertEqual(p1.note, "Lunch", "NLP cleaned note");
+
+  const p2 = parseQuickExpenseInput("120+45 metro via upi on 5 dec", opts);
+  assertEqual(p2.amount, 165, "Inline math evaluated");
+  assertEqual(p2.category, "Transport", "Metro -> Transport");
+  assertEqual(p2.paymentMethod, "cash_bank", "UPI -> cash_bank");
+  assertEqual(p2.date, "2026-12-05", "5 dec parsed cleanly without colliding with amount");
+
+  const p3 = parseQuickExpenseInput("paid 5000 credit card bill", opts);
+  assertEqual(p3.amount, 5000, "Bill amount");
+  assertEqual(p3.category, "Credit Card Bills", "Credit Card Bills matched");
+  assertEqual(p3.entryType, "transfer", "Settlement auto-detected as transfer");
 });
 
 const summaryEl = document.getElementById("testSummary");
