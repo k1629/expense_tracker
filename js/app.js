@@ -28,6 +28,7 @@ import {
 import {
   addExpense,
   deleteExpense,
+  extractExpenseWithFirebaseAI,
   formatFirebaseError,
   importExpensesBatch,
   saveUserProfile,
@@ -43,6 +44,7 @@ import {
 } from "./firebase-client.js";
 import { renderCategoryDonutChart, renderCategoryTrendChart } from "./charts.js";
 import { evaluateAmountExpression, parseQuickExpenseInput } from "./quick-parse.js";
+import { blobToBase64, isAudioRecordingSupported, startVoiceCapture } from "./voice-ai.js";
 
 const THEME_STORAGE_KEY = "expense_tracker_theme";
 const IOS_TIP_DISMISSED_KEY = "expense_tracker_ios_tip_dismissed";
@@ -426,20 +428,8 @@ function renderCategoryPills() {
   }
 }
 
-function applyQuickParse(rawText) {
-  const trimmed = String(rawText || "").trim();
-  if (!trimmed) {
-    showAlert(el.quickParseStatus, "");
-    return;
-  }
-
-  const parsed = parseQuickExpenseInput(trimmed, {
-    categories: getAllCategories(),
-    todayISO: getTodayLocalISO(),
-    settlementCategories: state.profile.settlementCategories
-  });
-
-  if (parsed.amount !== null) {
+function applyParsedFields(parsed, sourceLabel = "Auto-filled") {
+  if (parsed.amount !== null && parsed.amount !== undefined) {
     el.expenseAmount.value = String(parsed.amount);
   }
   if (parsed.date) {
@@ -454,9 +444,12 @@ function applyQuickParse(rawText) {
   if (parsed.note) {
     el.expenseNote.value = parsed.note;
   }
+  if (parsed.entryType === "transfer") {
+    el.expenseIsSettlement.checked = true;
+  }
 
   const summaryParts = [];
-  if (parsed.amount !== null) {
+  if (parsed.amount !== null && parsed.amount !== undefined) {
     summaryParts.push(formatCurrency(parsed.amount, state.profile.currency || "INR"));
   }
   if (parsed.category) summaryParts.push(parsed.category);
@@ -467,10 +460,25 @@ function applyQuickParse(rawText) {
   if (parsed.note) summaryParts.push(`"${parsed.note}"`);
 
   if (summaryParts.length > 0) {
-    showAlert(el.quickParseStatus, `Auto-filled: ${summaryParts.join(" · ")} — press Enter to save`);
+    showAlert(el.quickParseStatus, `${sourceLabel}: ${summaryParts.join(" · ")} — press Enter to save`);
   } else {
     showAlert(el.quickParseStatus, "");
   }
+}
+
+function applyQuickParse(rawText) {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) {
+    showAlert(el.quickParseStatus, "");
+    return;
+  }
+
+  const parsed = parseQuickExpenseInput(trimmed, {
+    categories: getAllCategories(),
+    todayISO: getTodayLocalISO(),
+    settlementCategories: state.profile.settlementCategories
+  });
+  applyParsedFields(parsed, "Auto-filled");
 }
 
 function getActiveDateRange() {
@@ -1522,44 +1530,119 @@ function bindEvents() {
   }
 
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SpeechRec && el.quickVoiceBtn) {
+  const canUseAiVoice = isAudioRecordingSupported() && isFirebaseConfigured();
+
+  if ((canUseAiVoice || SpeechRec) && el.quickVoiceBtn) {
     el.quickVoiceBtn.hidden = false;
+    let activeCapture = null;
     let activeRecognition = null;
-    el.quickVoiceBtn.addEventListener("click", () => {
+
+    const resetVoiceButton = () => {
+      el.quickVoiceBtn.disabled = false;
+      el.quickVoiceBtn.classList.remove("is-listening");
+      if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Speak";
+    };
+
+    const processAudioBlob = async (blob, mimeType) => {
+      el.quickVoiceBtn.disabled = true;
+      el.quickVoiceBtn.classList.remove("is-listening");
+      if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Analyzing…";
+      showAlert(el.quickParseStatus, "Analyzing voice with Firebase AI…");
+      try {
+        const base64 = await blobToBase64(blob);
+        const aiResult = await extractExpenseWithFirebaseAI({
+          audioBase64: base64,
+          audioMimeType: mimeType,
+          categories: getAllCategories(),
+          todayISO: getTodayLocalISO(),
+          settlementCategories: state.profile.settlementCategories,
+          currency: state.profile.currency || "INR"
+        });
+        if (aiResult.transcript && el.quickAddInput) {
+          el.quickAddInput.value = aiResult.transcript;
+        }
+        applyParsedFields(aiResult, "Firebase AI");
+        if (el.quickAddInput) el.quickAddInput.focus();
+      } catch (err) {
+        const msg = err && err.message ? err.message : "Firebase AI voice failed";
+        showAlert(el.quickParseStatus, "");
+        showToast(
+          msg.includes("403") || msg.includes("API") || msg.includes("PERMISSION")
+            ? "Enable Firebase AI Logic in Console to use AI voice"
+            : `Voice analysis failed: ${msg}`
+        );
+      } finally {
+        resetVoiceButton();
+      }
+    };
+
+    el.quickVoiceBtn.addEventListener("click", async () => {
+      if (activeCapture) {
+        const cap = activeCapture;
+        activeCapture = null;
+        const { blob, mimeType } = await cap.stop();
+        await processAudioBlob(blob, mimeType);
+        return;
+      }
       if (activeRecognition) {
         activeRecognition.stop();
         return;
       }
-      const recognition = new SpeechRec();
-      activeRecognition = recognition;
-      recognition.lang = navigator.language || "en-IN";
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-      el.quickVoiceBtn.classList.add("is-listening");
-      if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Listening…";
 
-      recognition.onresult = (event) => {
-        const transcript = Array.from(event.results)
-          .map((res) => res[0].transcript)
-          .join(" ")
-          .trim();
-        if (el.quickAddInput) {
-          el.quickAddInput.value = transcript;
-          applyQuickParse(transcript);
+      if (canUseAiVoice) {
+        try {
+          activeCapture = await startVoiceCapture({
+            maxDurationMs: 15000,
+            onAutoStop: async () => {
+              if (!activeCapture) return;
+              const cap = activeCapture;
+              activeCapture = null;
+              const { blob, mimeType } = await cap.stop();
+              await processAudioBlob(blob, mimeType);
+            }
+          });
+          el.quickVoiceBtn.classList.add("is-listening");
+          if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Stop";
+          showAlert(el.quickParseStatus, "Listening… tap Stop when done");
+        } catch {
+          activeCapture = null;
+          resetVoiceButton();
+          showToast("Microphone permission denied or unavailable");
         }
-      };
-      recognition.onerror = () => {
-        showToast("Voice capture unavailable — type directly in Quick Add");
-      };
-      recognition.onend = () => {
-        activeRecognition = null;
-        el.quickVoiceBtn.classList.remove("is-listening");
-        if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Speak";
-        if (el.quickAddInput && el.quickAddInput.value.trim()) {
-          el.quickAddInput.focus();
-        }
-      };
-      recognition.start();
+        return;
+      }
+
+      if (SpeechRec) {
+        const recognition = new SpeechRec();
+        activeRecognition = recognition;
+        recognition.lang = navigator.language || "en-IN";
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        el.quickVoiceBtn.classList.add("is-listening");
+        if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Listening…";
+
+        recognition.onresult = (event) => {
+          const transcript = Array.from(event.results)
+            .map((res) => res[0].transcript)
+            .join(" ")
+            .trim();
+          if (el.quickAddInput) {
+            el.quickAddInput.value = transcript;
+            applyQuickParse(transcript);
+          }
+        };
+        recognition.onerror = () => {
+          showToast("Voice capture unavailable — type directly in Quick Add");
+        };
+        recognition.onend = () => {
+          activeRecognition = null;
+          resetVoiceButton();
+          if (el.quickAddInput && el.quickAddInput.value.trim()) {
+            el.quickAddInput.focus();
+          }
+        };
+        recognition.start();
+      }
     });
   }
 

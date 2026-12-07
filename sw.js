@@ -1,4 +1,4 @@
-const CACHE_NAME = "expense-tracker-v14";
+const CACHE_NAME = "expense-tracker-v15";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const APP_SHELL = [
   "./js/firebase-client.js",
   "./js/firebase-config.js",
   "./js/quick-parse.js",
+  "./js/voice-ai.js",
   "./icons/logo-96.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

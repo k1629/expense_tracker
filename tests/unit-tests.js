@@ -31,6 +31,7 @@ import {
   evaluateAmountExpression,
   parseQuickExpenseInput
 } from "../js/quick-parse.js";
+import { normalizeAiExpenseResult } from "../js/firebase-client.js";
 
 const results = [];
 
@@ -313,6 +314,36 @@ test("parseQuickExpenseInput parses natural language, dates, math, and payment m
   assertEqual(p3.amount, 5000, "Bill amount");
   assertEqual(p3.category, "Credit Card Bills", "Credit Card Bills matched");
   assertEqual(p3.entryType, "transfer", "Settlement auto-detected as transfer");
+});
+
+test("normalizeAiExpenseResult validates and normalizes Firebase AI structured output", () => {
+  const res = normalizeAiExpenseResult(
+    {
+      transcript: "Paid 420 for groceries on credit card",
+      amount: 420,
+      category: "groceries",
+      paymentMethod: "credit_card",
+      date: "bad-date",
+      note: "Weekly groceries",
+      isSettlement: false
+    },
+    {
+      categories: DEFAULT_CATEGORIES,
+      todayISO: "2026-12-07",
+      settlementCategories: ["Credit Card Bills"]
+    }
+  );
+  assertEqual(res.amount, 420, "Valid numeric amount");
+  assertEqual(res.category, "Groceries", "Case-insensitive category match");
+  assertEqual(res.paymentMethod, "credit_card", "Credit card preserved");
+  assertEqual(res.date, "2026-12-07", "Invalid date falls back to todayISO");
+  assertEqual(res.entryType, "expense", "Regular expense");
+
+  const settle = normalizeAiExpenseResult(
+    { amount: 5000, category: "Credit Card Bills", date: "2026-12-06", note: "HDFC bill" },
+    { categories: DEFAULT_CATEGORIES, todayISO: "2026-12-07", settlementCategories: ["Credit Card Bills"] }
+  );
+  assertEqual(settle.entryType, "transfer", "Settlement category sets transfer");
 });
 
 const summaryEl = document.getElementById("testSummary");

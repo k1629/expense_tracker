@@ -13,6 +13,11 @@ export const firebaseConfig = {
   measurementId: "G-PYF7YLH1RJ"
 };
 
+export const AI_CONFIG = {
+  model: "gemini-3.5-flash-lite",
+  appCheckSiteKey: ""
+};
+
 export const DEFAULT_CATEGORIES = [
   "Food & Dining",
   "Groceries",

@@ -1,11 +1,14 @@
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js";
+import { AI_CONFIG, firebaseConfig, isFirebaseConfigured, isSettlementCategory } from "./firebase-config.js";
 
-const FIREBASE_SDK_BASE = "https://www.gstatic.com/firebasejs/11.6.0";
+const FIREBASE_SDK_BASE = "https://www.gstatic.com/firebasejs/12.0.0";
 
 let sdkPromise = null;
+let aiSdkPromise = null;
 let appInstance = null;
 let authInstance = null;
 let dbInstance = null;
+let aiInstance = null;
+let appCheckInitialized = false;
 
 async function loadFirebaseSdks() {
   if (!sdkPromise) {
@@ -32,6 +35,17 @@ export async function ensureFirebase() {
   const { appMod, authMod, firestoreMod } = await loadFirebaseSdks();
   if (!appInstance) {
     appInstance = appMod.initializeApp(firebaseConfig);
+    if (AI_CONFIG.appCheckSiteKey && !appCheckInitialized) {
+      appCheckInitialized = true;
+      import(`${FIREBASE_SDK_BASE}/firebase-app-check.js`)
+        .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+          initializeAppCheck(appInstance, {
+            provider: new ReCaptchaV3Provider(AI_CONFIG.appCheckSiteKey),
+            isTokenAutoRefreshEnabled: true
+          });
+        })
+        .catch(() => {});
+    }
     authInstance = authMod.getAuth(appInstance);
     try {
       dbInstance = firestoreMod.initializeFirestore(appInstance, {
@@ -338,4 +352,133 @@ export async function importExpensesBatch(uid, items) {
     await batch.commit();
   }
   return imported;
+}
+
+async function loadFirebaseAiSdk() {
+  if (!aiSdkPromise) {
+    aiSdkPromise = import(`${FIREBASE_SDK_BASE}/firebase-ai.js`);
+  }
+  return aiSdkPromise;
+}
+
+/**
+ * Normalizes and validates structured JSON returned by Firebase AI Logic.
+ * @param {unknown} raw
+ * @param {{ categories?: string[], todayISO: string, settlementCategories?: string[] }} options
+ */
+export function normalizeAiExpenseResult(
+  raw,
+  { categories = [], todayISO, settlementCategories = [] }
+) {
+  const obj = raw && typeof raw === "object" ? raw : {};
+  const numAmount = Number(obj.amount);
+  const amount =
+    Number.isFinite(numAmount) && numAmount > 0 && numAmount <= 100000000
+      ? Math.round(numAmount * 100) / 100
+      : null;
+
+  const rawCat = String(obj.category || "").trim();
+  const matchedCat =
+    categories.find((c) => c.toLowerCase() === rawCat.toLowerCase()) ||
+    (categories.includes("Other") ? "Other" : categories[0] || null);
+
+  const paymentMethod = obj.paymentMethod === "credit_card" ? "credit_card" : "cash_bank";
+  const rawDate = String(obj.date || "").trim();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayISO;
+  const note = String(obj.note || "").trim().slice(0, 120);
+  const transcript = String(obj.transcript || "").trim().slice(0, 240);
+
+  const isTransfer =
+    Boolean(obj.isSettlement) ||
+    (matchedCat ? isSettlementCategory(matchedCat, settlementCategories) : false);
+
+  return {
+    transcript,
+    amount,
+    category: matchedCat,
+    paymentMethod,
+    date,
+    note,
+    entryType: isTransfer ? "transfer" : "expense"
+  };
+}
+
+/**
+ * Uses Firebase AI Logic (Gemini Developer API) to transcribe audio or parse text into
+ * structured expense fields.
+ * @param {{ audioBase64?: string, audioMimeType?: string, text?: string, categories: string[], todayISO: string, settlementCategories?: string[], currency?: string }} params
+ */
+export async function extractExpenseWithFirebaseAI({
+  audioBase64 = "",
+  audioMimeType = "audio/webm",
+  text = "",
+  categories = [],
+  todayISO,
+  settlementCategories = [],
+  currency = "INR"
+}) {
+  const { app } = await ensureFirebase();
+  const aiMod = await loadFirebaseAiSdk();
+
+  if (!aiInstance) {
+    aiInstance = aiMod.getAI(app, { backend: new aiMod.GoogleAIBackend() });
+  }
+
+  const { Schema } = aiMod;
+  const categoryList = categories.length ? categories : ["Other"];
+  const responseSchema = Schema.object({
+    properties: {
+      transcript: Schema.string(),
+      amount: Schema.number({ nullable: true }),
+      category: Schema.enumString({ enum: categoryList }),
+      paymentMethod: Schema.enumString({ enum: ["cash_bank", "credit_card"] }),
+      date: Schema.string(),
+      note: Schema.string(),
+      isSettlement: Schema.boolean()
+    }
+  });
+
+  const model = aiMod.getGenerativeModel(aiInstance, {
+    model: AI_CONFIG.model || "gemini-3.5-flash-lite",
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseSchema,
+      temperature: 0.1
+    }
+  });
+
+  const prompt = [
+    `Extract an expense entry from the user's ${audioBase64 ? "spoken audio" : "text"}.`,
+    `Today's local date is ${todayISO}. Default currency is ${currency}.`,
+    `Allowed categories: ${categoryList.join(", ")}.`,
+    `Settlement/bill-payment categories: ${settlementCategories.length ? settlementCategories.join(", ") : "Credit Card Bills"}.`,
+    "Rules:",
+    "- Resolve relative dates like 'today', 'yesterday', '2 days ago', or 'last monday' to YYYY-MM-DD.",
+    "- If no date is mentioned, return today's date.",
+    "- For 'credit card', 'cc', or 'card' (except 'credit card bill'), set paymentMethod to 'credit_card'; otherwise 'cash_bank'.",
+    "- Set isSettlement to true only for credit card bill payments or internal transfers.",
+    "- Keep 'note' concise (1-5 words describing the item/merchant) and put the full spoken/input text in 'transcript'."
+  ].join("\n");
+
+  const parts = [prompt];
+  if (audioBase64) {
+    parts.push({
+      inlineData: {
+        data: audioBase64,
+        mimeType: audioMimeType
+      }
+    });
+  } else if (text) {
+    parts.push(`User input: ${text}`);
+  }
+
+  const result = await model.generateContent(parts);
+  const jsonText = result.response.text();
+  const parsed = JSON.parse(jsonText);
+
+  return normalizeAiExpenseResult(parsed, {
+    categories: categoryList,
+    todayISO,
+    settlementCategories
+  });
 }

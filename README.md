@@ -67,3 +67,12 @@ Once hosted on GitHub Pages (HTTPS), you can install Expense Tracker directly on
 - **Android (Chrome / Edge / Samsung Internet)**: Open your live GitHub Pages URL, tap **Install App** (or browser menu **⋮ → Add to Home screen / Install app**).
 - **iPhone / iPad (Safari)**: Open your live GitHub Pages URL, tap **Share** (`↑`), then select **Add to Home Screen**.
 
+---
+
+## 5. Enable Firebase AI Logic (Voice Entry)
+
+1. Open [Firebase Console](https://console.firebase.google.com/) → your project → **Build → AI Logic → Get started**.
+2. Choose **Gemini Developer API** (free tier; no billing card required) and finish provisioning.
+3. *(Recommended for production)* Enable **Build → App Check** (reCAPTCHA v3) and set `AI_CONFIG.appCheckSiteKey` in [`js/firebase-config.js`](./js/firebase-config.js).
+
+

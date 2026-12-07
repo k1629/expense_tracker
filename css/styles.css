@@ -533,16 +533,20 @@ button:focus-visible {
   background: var(--surface);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1.75px solid var(--border);
+  border: 1.75px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  width: calc(100% - 2.5rem);
+  max-width: 920px;
+  margin: calc(0.85rem + env(safe-area-inset-top)) auto 0;
   position: sticky;
-  top: 0;
+  top: calc(0.65rem + env(safe-area-inset-top));
   z-index: 20;
 }
 
 .topbar__inner {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: calc(0.78rem + env(safe-area-inset-top)) calc(1.25rem + env(safe-area-inset-right)) 0.78rem calc(1.25rem + env(safe-area-inset-left));
+  width: 100%;
+  padding: 0.65rem 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -552,9 +556,9 @@ button:focus-visible {
 .topbar__brand {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .topbar__brand > div {
@@ -563,12 +567,12 @@ button:focus-visible {
 }
 
 .topbar__title {
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   line-height: 1.2;
 }
 
 .topbar__subtitle {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -578,15 +582,20 @@ button:focus-visible {
 .topbar__actions {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   flex-shrink: 0;
+}
+
+.topbar__actions .btn {
+  padding: 0.48rem 0.85rem;
+  font-size: 0.85rem;
 }
 
 .dashboard {
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 1.25rem;
+  padding: 1.05rem 1.25rem 1.25rem;
   display: flex;
   flex-direction: column;
   gap: 1.15rem;
@@ -1170,28 +1179,34 @@ dialog.modal::backdrop {
 }
 
 @media (max-width: 640px) {
+  .topbar {
+    width: calc(100% - 1.7rem);
+    margin: calc(0.65rem + env(safe-area-inset-top)) auto 0;
+    top: calc(0.45rem + env(safe-area-inset-top));
+  }
+
   .topbar__inner {
-    padding: calc(0.65rem + env(safe-area-inset-top)) calc(0.85rem + env(safe-area-inset-right)) 0.65rem calc(0.85rem + env(safe-area-inset-left));
-    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    gap: 0.55rem;
     flex-wrap: wrap;
   }
 
   .topbar__brand {
-    flex: 1 1 200px;
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .topbar__actions {
-    gap: 0.4rem;
+    gap: 0.35rem;
     flex-wrap: wrap;
-    width: 100%;
     justify-content: flex-end;
   }
 
   .topbar__actions .btn {
-    padding: 0.45rem 0.7rem;
-    font-size: 0.82rem;
-    min-height: 44px;
-    flex: 1 1 auto;
+    padding: 0.42rem 0.68rem;
+    font-size: 0.8rem;
+    min-height: 38px;
+    flex: 0 0 auto;
   }
 
   .card__header {
