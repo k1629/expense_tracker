@@ -9,6 +9,7 @@ import {
   formatCurrency,
   formatDisplayDate,
   formatMonthLabel,
+  formatShortDay,
   getLastNMonthsRange,
   getMonthRange,
   getTodayLocalISO,
@@ -126,6 +127,7 @@ const el = {
   quickAddInput: document.getElementById("quickAddInput"),
   quickVoiceBtn: document.getElementById("quickVoiceBtn"),
   quickVoiceLabel: document.getElementById("quickVoiceLabel"),
+  quickClearBtn: document.getElementById("quickClearBtn"),
   quickParseStatus: document.getElementById("quickParseStatus"),
   expenseDate: document.getElementById("expenseDate"),
   entryDateButtons: Array.from(document.querySelectorAll("[data-entry-date]")),
@@ -857,7 +859,11 @@ function renderDashboard() {
   el.sortDateBtn.textContent = `Date ${state.sortBy === "date" ? (state.sortDir === "desc" ? "↓" : "↑") : "↕"}`;
   el.sortAmountBtn.textContent = `Amount ${state.sortBy === "amount" ? (state.sortDir === "desc" ? "↓" : "↑") : "↕"}`;
 
-  el.historySubtitle.textContent = `Showing ${activeRange.label}${state.filterCategory !== "ALL" ? ` · ${state.filterCategory}` : ""}${state.filterSearch ? ` · "${state.filterSearch}"` : ""}`;
+  const rangeSuffix =
+    state.period === "week"
+      ? ` (${formatShortDay(activeRange.startDate)} – ${formatShortDay(activeRange.endDate)})`
+      : "";
+  el.historySubtitle.textContent = `Showing ${activeRange.label}${rangeSuffix}${state.filterCategory !== "ALL" ? ` · ${state.filterCategory}` : ""}${state.filterSearch ? ` · "${state.filterSearch}"` : ""}`;
   el.historyCountBadge.textContent = `${filtered.length} item${filtered.length === 1 ? "" : "s"}`;
   renderExpenseTable(filtered, allCategories, currency);
 
@@ -896,11 +902,17 @@ function renderDashboard() {
 
 function setPeriodMode(mode) {
   state.period = mode;
+  state.visibleLimit = 25;
   for (const btn of el.periodButtons) {
     btn.classList.toggle("is-active", btn.dataset.period === mode);
   }
   el.singleDateControl.hidden = mode !== "day";
   el.customRangeControls.hidden = mode !== "custom";
+  if (mode === "day") {
+    const targetDate = state.filterDate || el.filterDate.value || getTodayLocalISO();
+    state.filterDate = targetDate;
+    el.filterDate.value = targetDate;
+  }
 
   if (mode === "6months" && state.trendGranularity !== "monthly") {
     setTrendGranularity("monthly", false);
@@ -1529,6 +1541,26 @@ function bindEvents() {
     });
   }
 
+  if (el.quickClearBtn) {
+    el.quickClearBtn.addEventListener("click", () => {
+      if (el.quickAddInput) {
+        el.quickAddInput.value = "";
+        el.quickAddInput.blur();
+      }
+      showAlert(el.quickParseStatus, "");
+      showAlert(el.expenseFormError, "");
+      el.expenseAmount.value = "";
+      el.expenseNote.value = "";
+      setEntryDate(getTodayLocalISO());
+      const categories = getAllCategories();
+      if (categories.length > 0) {
+        selectEntryCategory(categories[0]);
+      }
+      const savedMethod = window.localStorage.getItem(LAST_METHOD_STORAGE_KEY);
+      setEntryMethod(savedMethod === "credit_card" ? "credit_card" : "cash_bank", false);
+    });
+  }
+
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const canUseAiVoice = isAudioRecordingSupported() && isFirebaseConfigured();
 
@@ -1791,20 +1823,35 @@ function bindEvents() {
     btn.addEventListener("click", () => setPeriodMode(btn.dataset.period));
   }
 
-  el.filterDate.addEventListener("change", () => {
-    state.filterDate = el.filterDate.value || getTodayLocalISO();
+  const handleFilterDateUpdate = () => {
+    const nextDate = el.filterDate.value || getTodayLocalISO();
+    if (nextDate === state.filterDate && state.period === "day") return;
+    state.filterDate = nextDate;
+    state.visibleLimit = 25;
     renderDashboard();
-  });
+  };
+  el.filterDate.addEventListener("input", handleFilterDateUpdate);
+  el.filterDate.addEventListener("change", handleFilterDateUpdate);
 
-  el.filterStartDate.addEventListener("change", () => {
-    state.filterStartDate = el.filterStartDate.value || getTodayLocalISO();
+  const handleRangeStartUpdate = () => {
+    const nextStart = el.filterStartDate.value || getTodayLocalISO();
+    if (nextStart === state.filterStartDate) return;
+    state.filterStartDate = nextStart;
+    state.visibleLimit = 25;
     renderDashboard();
-  });
+  };
+  el.filterStartDate.addEventListener("input", handleRangeStartUpdate);
+  el.filterStartDate.addEventListener("change", handleRangeStartUpdate);
 
-  el.filterEndDate.addEventListener("change", () => {
-    state.filterEndDate = el.filterEndDate.value || getTodayLocalISO();
+  const handleRangeEndUpdate = () => {
+    const nextEnd = el.filterEndDate.value || getTodayLocalISO();
+    if (nextEnd === state.filterEndDate) return;
+    state.filterEndDate = nextEnd;
+    state.visibleLimit = 25;
     renderDashboard();
-  });
+  };
+  el.filterEndDate.addEventListener("input", handleRangeEndUpdate);
+  el.filterEndDate.addEventListener("change", handleRangeEndUpdate);
 
   el.filterCategory.addEventListener("change", () => {
     state.filterCategory = el.filterCategory.value || "ALL";
