@@ -459,6 +459,7 @@ export async function extractExpenseWithFirebaseAI({
     `Allowed categories: ${categoryList.join(", ")}.`,
     `Settlement/bill-payment categories: ${settlementCategories.length ? settlementCategories.join(", ") : "Credit Card Bills"}.`,
     "Rules:",
+    "- Always convert spoken number words (e.g. 'two hundred fifty', 'one fifty', 'five hundred') into numeric digits for 'amount'.",
     "- Resolve relative dates like 'today', 'yesterday', '2 days ago', or 'last monday' to YYYY-MM-DD.",
     "- If no date is mentioned, return today's date.",
     "- For 'credit card', 'cc', or 'card' (except 'credit card bill'), set paymentMethod to 'credit_card'; otherwise 'cash_bank'.",
@@ -479,8 +480,10 @@ export async function extractExpenseWithFirebaseAI({
   }
 
   const result = await model.generateContent(parts);
-  const jsonText = result.response.text();
-  const parsed = JSON.parse(jsonText);
+  const rawText = String(result.response.text() || "").trim();
+  const cleanJson = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  const parsedRaw = JSON.parse(cleanJson || "{}");
+  const parsed = Array.isArray(parsedRaw) ? parsedRaw[0] : parsedRaw;
 
   return normalizeAiExpenseResult(parsed, {
     categories: categoryList,

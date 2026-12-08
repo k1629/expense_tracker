@@ -1544,22 +1544,55 @@ function bindEvents() {
     };
 
     const processAudioBlob = async (blob, mimeType) => {
+      if (!blob || blob.size < 100) {
+        showAlert(el.quickParseStatus, "");
+        showToast("No audio captured — hold or speak clearly before tapping Stop");
+        resetVoiceButton();
+        return;
+      }
       el.quickVoiceBtn.disabled = true;
       el.quickVoiceBtn.classList.remove("is-listening");
       if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Analyzing…";
       showAlert(el.quickParseStatus, "Analyzing voice with Firebase AI…");
       try {
         const base64 = await blobToBase64(blob);
+        const categories = getAllCategories();
+        const todayISO = getTodayLocalISO();
         const aiResult = await extractExpenseWithFirebaseAI({
           audioBase64: base64,
           audioMimeType: mimeType,
-          categories: getAllCategories(),
-          todayISO: getTodayLocalISO(),
+          categories,
+          todayISO,
           settlementCategories: state.profile.settlementCategories,
           currency: state.profile.currency || "INR"
         });
         if (aiResult.transcript && el.quickAddInput) {
           el.quickAddInput.value = aiResult.transcript;
+        }
+        // Merge with local NLP parser if Gemini left amount/note/category incomplete
+        if (aiResult.transcript) {
+          const nlpFallback = parseQuickExpenseInput(aiResult.transcript, {
+            categories,
+            todayISO,
+            settlementCategories: state.profile.settlementCategories
+          });
+          if (aiResult.amount === null && nlpFallback.amount !== null) {
+            aiResult.amount = nlpFallback.amount;
+          }
+          if ((!aiResult.category || aiResult.category === "Other") && nlpFallback.category) {
+            aiResult.category = nlpFallback.category;
+          }
+          if (!aiResult.note && nlpFallback.note) {
+            aiResult.note = nlpFallback.note;
+          }
+          if (!aiResult.paymentMethod && nlpFallback.paymentMethod) {
+            aiResult.paymentMethod = nlpFallback.paymentMethod;
+          }
+        }
+        if (aiResult.amount === null && !aiResult.transcript && !aiResult.note) {
+          showAlert(el.quickParseStatus, "");
+          showToast("Could not hear an expense clearly — please speak again");
+          return;
         }
         applyParsedFields(aiResult, "Firebase AI");
         if (el.quickAddInput) el.quickAddInput.focus();
