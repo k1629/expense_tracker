@@ -368,6 +368,22 @@ async function loadFirebaseAiSdk() {
 }
 
 /**
+ * Pre-warms Firebase AI Logic SDK, App Check token, and AI client in the background
+ * so voice/text AI requests incur minimal cold-start latency.
+ */
+export async function prewarmFirebaseAI() {
+  if (!isFirebaseConfigured()) return;
+  try {
+    const [{ app }, aiMod] = await Promise.all([ensureFirebase(), loadFirebaseAiSdk()]);
+    if (!aiInstance) {
+      aiInstance = aiMod.getAI(app, { backend: new aiMod.GoogleAIBackend() });
+    }
+  } catch {
+    // non-fatal prewarm
+  }
+}
+
+/**
  * Normalizes and validates structured JSON returned by Firebase AI Logic.
  * @param {unknown} raw
  * @param {{ categories?: string[], todayISO: string, settlementCategories?: string[] }} options
@@ -454,17 +470,10 @@ export async function extractExpenseWithFirebaseAI({
   });
 
   const prompt = [
-    `Extract an expense entry from the user's ${audioBase64 ? "spoken audio" : "text"}.`,
-    `Today's local date is ${todayISO}. Default currency is ${currency}.`,
-    `Allowed categories: ${categoryList.join(", ")}.`,
-    `Settlement/bill-payment categories: ${settlementCategories.length ? settlementCategories.join(", ") : "Credit Card Bills"}.`,
-    "Rules:",
-    "- Always convert spoken number words (e.g. 'two hundred fifty', 'one fifty', 'five hundred') into numeric digits for 'amount'.",
-    "- Resolve relative dates like 'today', 'yesterday', '2 days ago', or 'last monday' to YYYY-MM-DD.",
-    "- If no date is mentioned, return today's date.",
-    "- For 'credit card', 'cc', or 'card' (except 'credit card bill'), set paymentMethod to 'credit_card'; otherwise 'cash_bank'.",
-    "- Set isSettlement to true only for credit card bill payments or internal transfers.",
-    "- Keep 'note' concise (1-5 words describing the item/merchant) and put the full spoken/input text in 'transcript'."
+    `Parse expense from ${audioBase64 ? "audio" : "text"}. Today=${todayISO}, Currency=${currency}.`,
+    `Categories: ${categoryList.join(", ")}.`,
+    `Settlements: ${settlementCategories.length ? settlementCategories.join(", ") : "Credit Card Bills"}.`,
+    "Convert spoken numbers to digits; resolve today/yesterday/relative dates to YYYY-MM-DD (default today); credit card/cc -> credit_card else cash_bank; note=1-5 words; transcript=full phrase."
   ].join("\n");
 
   const parts = [prompt];

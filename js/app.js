@@ -32,6 +32,7 @@ import {
   extractExpenseWithFirebaseAI,
   formatFirebaseError,
   importExpensesBatch,
+  prewarmFirebaseAI,
   saveUserProfile,
   sendPasswordReset,
   signInWithEmail,
@@ -82,7 +83,6 @@ const state = {
   visibleLimit: 25,
   historyWindow: "18m",
   pendingCsvRows: [],
-  introDone: false,
   authResolved: false,
   trendGranularity: "daily", // "daily" | "monthly"
   trendChartType: "line", // "line" | "bar"
@@ -93,7 +93,6 @@ const state = {
 };
 
 const el = {
-  introSplash: document.getElementById("introSplash"),
   setupBanner: document.getElementById("setupBanner"),
   authView: document.getElementById("authView"),
   appView: document.getElementById("appView"),
@@ -1221,13 +1220,7 @@ async function startExpensesSubscription(uid) {
 }
 
 function revealActiveView() {
-  if (!state.introDone || !state.authResolved) return;
-  if (el.introSplash && !el.introSplash.hidden) {
-    el.introSplash.classList.add("is-leaving");
-    window.setTimeout(() => {
-      if (el.introSplash) el.introSplash.hidden = true;
-    }, 260);
-  }
+  if (!state.authResolved) return;
   if (state.user) {
     el.authView.hidden = true;
     el.appView.hidden = false;
@@ -1327,6 +1320,7 @@ async function handleUserSignedIn(user) {
     );
 
     await startExpensesSubscription(user.uid);
+    prewarmFirebaseAI();
   } catch (err) {
     state.loadingExpenses = false;
     showToast(formatFirebaseError(err));
@@ -1657,6 +1651,51 @@ function bindEvents() {
       }
     };
 
+    const startAudioCaptureFallback = async () => {
+      try {
+        activeCapture = await startVoiceCapture({
+          maxDurationMs: 15000,
+          onAutoStop: async () => {
+            if (!activeCapture) return;
+            const cap = activeCapture;
+            activeCapture = null;
+            const { blob, mimeType } = await cap.stop();
+            await processAudioBlob(blob, mimeType);
+          }
+        });
+        el.quickVoiceBtn.classList.add("is-listening");
+        if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Stop";
+        showAlert(el.quickParseStatus, "Listening… tap Stop when done");
+      } catch {
+        activeCapture = null;
+        resetVoiceButton();
+        showToast("Microphone permission denied or unavailable");
+      }
+    };
+
+    const refineTranscriptWithAiText = async (transcript) => {
+      el.quickVoiceBtn.disabled = true;
+      if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Refining…";
+      showAlert(el.quickParseStatus, "Refining with Firebase AI…");
+      try {
+        const categories = getAllCategories();
+        const todayISO = getTodayLocalISO();
+        const aiResult = await extractExpenseWithFirebaseAI({
+          text: transcript,
+          categories,
+          todayISO,
+          settlementCategories: state.profile.settlementCategories,
+          currency: state.profile.currency || "INR"
+        });
+        applyParsedFields(aiResult, "Firebase AI");
+      } catch {
+        // Keep local quick-parse result if AI refinement fails
+      } finally {
+        resetVoiceButton();
+        if (el.quickAddInput) el.quickAddInput.blur();
+      }
+    };
+
     el.quickVoiceBtn.addEventListener("click", async () => {
       if (activeCapture) {
         const cap = activeCapture;
@@ -1670,57 +1709,72 @@ function bindEvents() {
         return;
       }
 
-      if (canUseAiVoice) {
-        try {
-          activeCapture = await startVoiceCapture({
-            maxDurationMs: 15000,
-            onAutoStop: async () => {
-              if (!activeCapture) return;
-              const cap = activeCapture;
-              activeCapture = null;
-              const { blob, mimeType } = await cap.stop();
-              await processAudioBlob(blob, mimeType);
-            }
-          });
-          el.quickVoiceBtn.classList.add("is-listening");
-          if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Stop";
-          showAlert(el.quickParseStatus, "Listening… tap Stop when done");
-        } catch {
-          activeCapture = null;
-          resetVoiceButton();
-          showToast("Microphone permission denied or unavailable");
-        }
-        return;
-      }
+      prewarmFirebaseAI();
 
       if (SpeechRec) {
         const recognition = new SpeechRec();
         activeRecognition = recognition;
         recognition.lang = navigator.language || "en-IN";
         recognition.interimResults = true;
+        recognition.continuous = false;
         recognition.maxAlternatives = 1;
+        let lastTranscript = "";
+        let shouldFallbackAudio = false;
+
         el.quickVoiceBtn.classList.add("is-listening");
-        if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Listening…";
+        if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Stop";
+        showAlert(el.quickParseStatus, "Listening… speak naturally");
 
         recognition.onresult = (event) => {
-          const transcript = Array.from(event.results)
+          lastTranscript = Array.from(event.results)
             .map((res) => res[0].transcript)
             .join(" ")
             .trim();
           if (el.quickAddInput) {
-            el.quickAddInput.value = transcript;
-            applyQuickParse(transcript);
+            el.quickAddInput.value = lastTranscript;
+            applyQuickParse(lastTranscript);
           }
         };
-        recognition.onerror = () => {
-          showToast("Voice capture unavailable — type directly in Quick Add");
+        recognition.onerror = (event) => {
+          const code = event && event.error ? String(event.error) : "";
+          if (
+            canUseAiVoice &&
+            !lastTranscript &&
+            (code === "network" || code === "service-not-allowed" || code === "audio-capture")
+          ) {
+            shouldFallbackAudio = true;
+          } else if (code !== "aborted" && code !== "no-speech") {
+            showToast("Voice capture unavailable — type directly in Quick Add");
+          }
         };
-        recognition.onend = () => {
+        recognition.onend = async () => {
           activeRecognition = null;
           resetVoiceButton();
           if (el.quickAddInput) el.quickAddInput.blur();
+
+          if (shouldFallbackAudio) {
+            await startAudioCaptureFallback();
+            return;
+          }
+          if (!lastTranscript) {
+            showAlert(el.quickParseStatus, "");
+            return;
+          }
+          const localParsed = parseQuickExpenseInput(lastTranscript, {
+            categories: getAllCategories(),
+            todayISO: getTodayLocalISO(),
+            settlementCategories: state.profile.settlementCategories
+          });
+          if ((localParsed.amount === null || !localParsed.category) && isFirebaseConfigured()) {
+            await refineTranscriptWithAiText(lastTranscript);
+          }
         };
         recognition.start();
+        return;
+      }
+
+      if (canUseAiVoice) {
+        await startAudioCaptureFallback();
       }
     });
   }
@@ -2272,18 +2326,10 @@ async function init() {
   populateCategorySelects();
   bindEvents();
 
-  const finishIntro = () => {
-    if (state.introDone) return;
-    state.introDone = true;
-    revealActiveView();
-  };
-
-  window.setTimeout(finishIntro, 2000);
-
   if (!isFirebaseConfigured()) {
     el.setupBanner.hidden = false;
     state.authResolved = true;
-    finishIntro();
+    revealActiveView();
     showAlert(
       el.authInfo,
       "Firebase config is not set yet. Add your project credentials in js/firebase-config.js to enable login and cloud sync."
@@ -2302,7 +2348,7 @@ async function init() {
     });
   } catch (err) {
     state.authResolved = true;
-    finishIntro();
+    revealActiveView();
     showAlert(el.authError, formatFirebaseError(err));
   }
 }
