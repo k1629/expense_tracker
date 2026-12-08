@@ -1541,8 +1541,31 @@ function bindEvents() {
     });
   }
 
+  let activeCapture = null;
+  let activeRecognition = null;
+
+  const resetVoiceButton = () => {
+    if (!el.quickVoiceBtn) return;
+    el.quickVoiceBtn.disabled = false;
+    el.quickVoiceBtn.classList.remove("is-listening");
+    if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Speak";
+  };
+
   if (el.quickClearBtn) {
     el.quickClearBtn.addEventListener("click", () => {
+      if (activeCapture) {
+        activeCapture.cancel();
+        activeCapture = null;
+      }
+      if (activeRecognition) {
+        try {
+          activeRecognition.abort();
+        } catch {
+          activeRecognition.stop();
+        }
+        activeRecognition = null;
+      }
+      resetVoiceButton();
       if (el.quickAddInput) {
         el.quickAddInput.value = "";
         el.quickAddInput.blur();
@@ -1558,6 +1581,7 @@ function bindEvents() {
       }
       const savedMethod = window.localStorage.getItem(LAST_METHOD_STORAGE_KEY);
       setEntryMethod(savedMethod === "credit_card" ? "credit_card" : "cash_bank", false);
+      showToast("Form cleared");
     });
   }
 
@@ -1566,14 +1590,6 @@ function bindEvents() {
 
   if ((canUseAiVoice || SpeechRec) && el.quickVoiceBtn) {
     el.quickVoiceBtn.hidden = false;
-    let activeCapture = null;
-    let activeRecognition = null;
-
-    const resetVoiceButton = () => {
-      el.quickVoiceBtn.disabled = false;
-      el.quickVoiceBtn.classList.remove("is-listening");
-      if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Speak";
-    };
 
     const processAudioBlob = async (blob, mimeType) => {
       if (!blob || blob.size < 100) {
