@@ -15,7 +15,8 @@ export const firebaseConfig = {
 
 export const AI_CONFIG = {
   model: "gemini-3.5-flash-lite",
-  appCheckSiteKey: "6LeI-kEuAAAAAI5_GOgUodpexpyT32qu01LN19gZ"
+  appCheckSiteKey: "6LeI-kEuAAAAAFoo5oOqL2CSN8PtUdQvIS6ez2Vv",
+  appCheckProvider: "enterprise"
 };
 
 export const DEFAULT_CATEGORIES = [

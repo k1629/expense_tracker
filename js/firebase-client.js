@@ -49,9 +49,13 @@ export async function ensureFirebase() {
   if (AI_CONFIG.appCheckSiteKey) {
     if (!appCheckPromise) {
       appCheckPromise = import(`${FIREBASE_SDK_BASE}/firebase-app-check.js`)
-        .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+        .then(({ initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider }) => {
+          const ProviderClass =
+            AI_CONFIG.appCheckProvider === "enterprise"
+              ? ReCaptchaEnterpriseProvider
+              : ReCaptchaV3Provider;
           initializeAppCheck(appInstance, {
-            provider: new ReCaptchaV3Provider(AI_CONFIG.appCheckSiteKey),
+            provider: new ProviderClass(AI_CONFIG.appCheckSiteKey),
             isTokenAutoRefreshEnabled: true
           });
         })

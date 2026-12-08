@@ -1313,6 +1313,25 @@ dialog.modal::backdrop {
     overflow-wrap: anywhere;
   }
 
+  .cycle-card .card__header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+
+  .cycle-card .card__header .btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .cycle-stat {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .cycle-value {
+    font-size: 1.15rem;
+  }
+
   .hide-sm {
     display: none;
   }
@@ -1484,6 +1503,11 @@ dialog.modal::backdrop {
   border-top: 5px solid var(--accent-grape);
 }
 
+.cycle-card .card__header > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .budget-overall {
   display: flex;
   flex-direction: column;
@@ -1554,7 +1578,7 @@ dialog.modal::backdrop {
 
 .cycle-metrics {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.85rem;
 }
 
@@ -1566,6 +1590,8 @@ dialog.modal::backdrop {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cycle-value {
@@ -1573,6 +1599,7 @@ dialog.modal::backdrop {
   font-size: 1.3rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .cycle-value--muted {
@@ -1703,7 +1730,7 @@ dialog.modal--lg {
   gap: 0.35rem;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .insights-strip {
     grid-template-columns: 1fr;
   }
