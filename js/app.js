@@ -1595,7 +1595,7 @@ function bindEvents() {
           return;
         }
         applyParsedFields(aiResult, "Firebase AI");
-        if (el.quickAddInput) el.quickAddInput.focus();
+        if (el.quickAddInput) el.quickAddInput.blur();
       } catch (err) {
         const msg = err && err.message ? err.message : "Firebase AI voice failed";
         showAlert(el.quickParseStatus, "");
@@ -1670,9 +1670,7 @@ function bindEvents() {
         recognition.onend = () => {
           activeRecognition = null;
           resetVoiceButton();
-          if (el.quickAddInput && el.quickAddInput.value.trim()) {
-            el.quickAddInput.focus();
-          }
+          if (el.quickAddInput) el.quickAddInput.blur();
         };
         recognition.start();
       }
