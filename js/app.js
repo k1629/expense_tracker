@@ -51,6 +51,7 @@ import { blobToBase64, isAudioRecordingSupported, startVoiceCapture } from "./vo
 const THEME_STORAGE_KEY = "expense_tracker_theme";
 const IOS_TIP_DISMISSED_KEY = "expense_tracker_ios_tip_dismissed";
 const LAST_METHOD_STORAGE_KEY = "expense_tracker_last_method";
+const HAS_SESSION_HINT_KEY = "expense_tracker_has_session";
 
 const state = {
   user: null,
@@ -1236,6 +1237,7 @@ function revealActiveView() {
 }
 
 async function handleUserSignedIn(user) {
+  window.localStorage.setItem(HAS_SESSION_HINT_KEY, "1");
   state.user = user;
   state.authResolved = true;
   state.loadingExpenses = true;
@@ -1329,6 +1331,7 @@ async function handleUserSignedIn(user) {
 }
 
 function handleUserSignedOut() {
+  window.localStorage.removeItem(HAS_SESSION_HINT_KEY);
   cleanupUserSubscriptions();
   state.user = null;
   state.authResolved = true;
@@ -2325,6 +2328,16 @@ async function init() {
   el.filterEndDate.value = todayISO;
   populateCategorySelects();
   bindEvents();
+
+  // Show the expected view immediately on launch instead of a blank screen
+  if (isFirebaseConfigured() && window.localStorage.getItem(HAS_SESSION_HINT_KEY) === "1") {
+    el.authView.hidden = true;
+    el.appView.hidden = false;
+    el.expenseLoadingState.hidden = false;
+  } else {
+    el.appView.hidden = true;
+    el.authView.hidden = false;
+  }
 
   if (!isFirebaseConfigured()) {
     el.setupBanner.hidden = false;

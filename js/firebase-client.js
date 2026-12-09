@@ -25,8 +25,28 @@ async function loadFirebaseSdks() {
   return sdkPromise;
 }
 
+function ensureAppCheck(app) {
+  if (!AI_CONFIG.appCheckSiteKey) return Promise.resolve();
+  if (!appCheckPromise) {
+    appCheckPromise = import(`${FIREBASE_SDK_BASE}/firebase-app-check.js`)
+      .then(({ initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider }) => {
+        const ProviderClass =
+          AI_CONFIG.appCheckProvider === "enterprise"
+            ? ReCaptchaEnterpriseProvider
+            : ReCaptchaV3Provider;
+        initializeAppCheck(app, {
+          provider: new ProviderClass(AI_CONFIG.appCheckSiteKey),
+          isTokenAutoRefreshEnabled: true
+        });
+      })
+      .catch(() => {});
+  }
+  return appCheckPromise;
+}
+
 /**
  * Ensures Firebase App, Auth, and Firestore are initialized when config is present.
+ * Starts App Check without blocking auth-state restoration on startup.
  */
 export async function ensureFirebase() {
   if (!isFirebaseConfigured()) {
@@ -47,21 +67,7 @@ export async function ensureFirebase() {
     }
   }
   if (AI_CONFIG.appCheckSiteKey) {
-    if (!appCheckPromise) {
-      appCheckPromise = import(`${FIREBASE_SDK_BASE}/firebase-app-check.js`)
-        .then(({ initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider }) => {
-          const ProviderClass =
-            AI_CONFIG.appCheckProvider === "enterprise"
-              ? ReCaptchaEnterpriseProvider
-              : ReCaptchaV3Provider;
-          initializeAppCheck(appInstance, {
-            provider: new ProviderClass(AI_CONFIG.appCheckSiteKey),
-            isTokenAutoRefreshEnabled: true
-          });
-        })
-        .catch(() => {});
-    }
-    await appCheckPromise;
+    ensureAppCheck(appInstance);
   }
   return {
     app: appInstance,
@@ -440,6 +446,7 @@ export async function extractExpenseWithFirebaseAI({
   currency = "INR"
 }) {
   const { app } = await ensureFirebase();
+  await ensureAppCheck(app);
   const aiMod = await loadFirebaseAiSdk();
 
   if (!aiInstance) {
