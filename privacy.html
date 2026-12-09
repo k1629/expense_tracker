@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Expense Tracker</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="bg-spending-canvas" aria-hidden="true"></div>
+  <main class="auth-shell">
+    <article class="card" style="max-width: 720px; width: 100%;">
+      <div class="card__header">
+        <div>
+          <h1>Privacy Policy</h1>
+          <p class="muted small-text">Expense Tracker · Last updated December 2026</p>
+        </div>
+        <a href="./index.html" class="btn btn--outline btn--sm">Back to App</a>
+      </div>
+
+      <div class="stack-form">
+        <section>
+          <h2>1. Information We Collect</h2>
+          <p class="muted">
+            When you create an account or sign in with Google, Expense Tracker uses Firebase Authentication to store your email address, display name, and unique user ID. Expenses, categories, budgets, and recurring bill templates you enter are stored in Cloud Firestore under your personal user record.
+          </p>
+        </section>
+
+        <section>
+          <h2>2. How Your Data Is Used</h2>
+          <p class="muted">
+            Your data is used solely to display your personal expense history, budgets, charts, and CSV exports across your devices. We do not sell, rent, or share your financial data with third-party advertisers or data brokers.
+          </p>
+        </section>
+
+        <section>
+          <h2>3. Data Isolation &amp; Security</h2>
+          <p class="muted">
+            Access to your expenses and profile is protected by Firebase Authentication and Firestore Security Rules so that only your authenticated account can read or modify your records. Offline caching is stored locally in your browser/device storage for offline access.
+          </p>
+        </section>
+
+        <section>
+          <h2>4. Data Deletion &amp; Export</h2>
+          <p class="muted">
+            You can export your expenses to CSV at any time from the dashboard, edit or delete individual entries, or contact the repository owner at <a href="https://github.com/k1629/expense_tracker" target="_blank" rel="noopener noreferrer">github.com/k1629/expense_tracker</a> for account deletion requests.
+          </p>
+        </section>
+      </div>
+    </article>
+  </main>
+</body>
+</html>

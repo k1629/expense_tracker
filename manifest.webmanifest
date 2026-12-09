@@ -2,13 +2,16 @@
   "id": "./",
   "name": "Expense Tracker",
   "short_name": "Expenses",
-  "description": "Track daily expenses by date and category, sync securely across devices, and inspect category-wise spending trends.",
+  "description": "Track daily expenses by date and category, manage budgets and credit card bills, and sync securely across devices.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#fff8ee",
   "theme_color": "#ff4d2e",
+  "prefer_related_applications": false,
   "categories": ["finance", "productivity"],
   "shortcuts": [
     {
@@ -43,6 +46,15 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Add Expense",
+      "short_name": "Add",
+      "description": "Open Expense Tracker to log a new expense",
+      "url": "./#add",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

@@ -1,0 +1,50 @@
+{
+  "packageId": "io.github.k1629.expensetracker",
+  "host": "k1629.github.io",
+  "name": "Expense Tracker",
+  "launcherName": "Expenses",
+  "display": "standalone",
+  "themeColor": "#FF4D2E",
+  "themeColorDark": "#130F1E",
+  "navigationColor": "#130F1E",
+  "navigationColorDark": "#130F1E",
+  "navigationDividerColor": "#130F1E",
+  "navigationDividerColorDark": "#130F1E",
+  "backgroundColor": "#FFF8EE",
+  "enableNotifications": false,
+  "startUrl": "/expense_tracker/",
+  "iconUrl": "https://k1629.github.io/expense_tracker/icons/icon-512.png",
+  "maskableIconUrl": "https://k1629.github.io/expense_tracker/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "expense-tracker"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Add Expense",
+      "shortName": "Add",
+      "url": "/expense_tracker/#add",
+      "chosenIconUrl": "https://k1629.github.io/expense_tracker/icons/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://k1629.github.io/expense_tracker/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://k1629.github.io/expense_tracker/",
+  "minSdkVersion": 21,
+  "orientation": "portrait-primary",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "appVersion": "1.0.0"
+}
