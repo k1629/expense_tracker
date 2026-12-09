@@ -118,6 +118,8 @@ const el = {
   dismissIosTipBtn: document.getElementById("dismissIosTipBtn"),
 
   userBadge: document.getElementById("userBadge"),
+  userMenu: document.getElementById("userMenu"),
+  userMenuIdentity: document.getElementById("userMenuIdentity"),
   installAppBtn: document.getElementById("installAppBtn"),
   themeToggleBtn: document.getElementById("themeToggleBtn"),
   settingsBtn: document.getElementById("settingsBtn"),
@@ -1236,6 +1238,21 @@ function revealActiveView() {
   }
 }
 
+function updateUserBadge(displayName, email) {
+  const name = String(displayName || "").trim();
+  const mail = String(email || "").trim();
+  const source = name || mail || "User";
+  const initialMatch = source.match(/[A-Za-z0-9]/);
+  const initial = (initialMatch ? initialMatch[0] : source.charAt(0)).toUpperCase();
+  const fullLabel = name ? (mail ? `${name} (${mail})` : name) : mail || "Signed in";
+  el.userBadge.textContent = initial;
+  el.userBadge.title = fullLabel;
+  el.userBadge.setAttribute("aria-label", `Account menu for ${fullLabel}`);
+  if (el.userMenuIdentity) {
+    el.userMenuIdentity.textContent = fullLabel;
+  }
+}
+
 async function handleUserSignedIn(user) {
   window.localStorage.setItem(HAS_SESSION_HINT_KEY, "1");
   state.user = user;
@@ -1266,7 +1283,7 @@ async function handleUserSignedIn(user) {
   state.filterStartDate = el.filterStartDate.value;
   state.filterEndDate = todayISO;
 
-  el.userBadge.textContent = user.displayName ? `${user.displayName} (${user.email})` : user.email;
+  updateUserBadge(user.displayName, user.email);
   updateCurrencyIndicators();
   populateCategorySelects();
   renderDashboard();
@@ -1301,9 +1318,7 @@ async function handleUserSignedIn(user) {
               ? profileData.recurringTemplates
               : []
           };
-          el.userBadge.textContent = state.profile.displayName
-            ? `${state.profile.displayName} (${user.email})`
-            : user.email;
+          updateUserBadge(state.profile.displayName, user.email);
           updateCurrencyIndicators();
           populateCategorySelects();
           renderDashboard();
@@ -1475,7 +1490,33 @@ function bindEvents() {
     }
   });
 
+  const closeUserMenu = () => {
+    if (!el.userMenu || el.userMenu.hidden) return;
+    el.userMenu.hidden = true;
+    el.userBadge.setAttribute("aria-expanded", "false");
+  };
+
+  el.userBadge.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!el.userMenu) return;
+    const willOpen = el.userMenu.hidden;
+    el.userMenu.hidden = !willOpen;
+    el.userBadge.setAttribute("aria-expanded", String(willOpen));
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!el.userMenu || el.userMenu.hidden) return;
+    if (!el.userMenu.contains(e.target) && e.target !== el.userBadge) {
+      closeUserMenu();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeUserMenu();
+  });
+
   el.signOutBtn.addEventListener("click", async () => {
+    closeUserMenu();
     try {
       await signOutUser();
       showToast("Signed out");

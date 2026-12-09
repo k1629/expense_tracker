@@ -123,23 +123,28 @@
   <div id="appView" class="app-shell" hidden>
     <header class="topbar">
       <div class="topbar__inner">
-        <div class="topbar__brand">
-          <span class="brand-mark brand-mark--sm" aria-hidden="true">
-            <img src="./icons/logo-96.png" alt="" class="brand-logo" width="36" height="36">
-          </span>
-          <div>
-            <h1 class="topbar__title">Expense Tracker</h1>
-            <p id="userBadge" class="topbar__subtitle">Signed in</p>
+        <div class="topbar__left">
+          <button type="button" id="userBadge" class="user-avatar" title="Signed in" aria-label="Account menu" aria-haspopup="true" aria-expanded="false" aria-controls="userMenu">U</button>
+          <div id="userMenu" class="user-menu" role="menu" hidden>
+            <p id="userMenuIdentity" class="user-menu__identity">Signed in</p>
+            <button type="button" id="signOutBtn" class="btn btn--outline btn--sm btn--full" role="menuitem">Sign Out</button>
           </div>
         </div>
+        <div class="topbar__brand">
+          <img src="./icons/logo-96.png" alt="" class="topbar__logo" width="22" height="22">
+          <h1 class="topbar__title">Expense Tracker</h1>
+        </div>
         <div class="topbar__actions">
-          <button type="button" id="installAppBtn" class="btn btn--primary btn--sm" hidden>Install App</button>
-          <button type="button" id="themeToggleBtn" class="btn btn--ghost" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <button type="button" id="installAppBtn" class="btn btn--primary btn--sm topbar__install" hidden aria-label="Install App" title="Install App">Install</button>
+          <button type="button" id="themeToggleBtn" class="topbar__icon-btn" aria-label="Toggle color theme" title="Toggle light/dark theme">
             <span id="themeToggleIcon" aria-hidden="true">◐</span>
-            <span class="hide-sm">Theme</span>
           </button>
-          <button type="button" id="settingsBtn" class="btn btn--ghost">Settings</button>
-          <button type="button" id="signOutBtn" class="btn btn--outline">Sign Out</button>
+          <button type="button" id="settingsBtn" class="topbar__icon-btn topbar__icon-btn--settings" aria-label="Settings" title="Settings">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
         </div>
       </div>
     </header>
