@@ -308,6 +308,14 @@ test("parseQuickExpenseInput parses natural language, dates, math, and payment m
   assertEqual(p2.amount, 165, "Inline math evaluated");
   assertEqual(p2.category, "Transport", "Metro -> Transport");
   assertEqual(p2.paymentMethod, "cash_bank", "UPI -> cash_bank");
+
+  const pSpoken = parseQuickExpenseInput("two hundred fifty on coffee with credit card", opts);
+  assertEqual(pSpoken.amount, 250, "Spoken number words converted to digits");
+  assertEqual(pSpoken.category, "Food & Dining", "Coffee -> Food & Dining");
+  assertEqual(pSpoken.paymentMethod, "credit_card", "Spoken credit card");
+
+  const pK = parseQuickExpenseInput("1.5k groceries yesterday", opts);
+  assertEqual(pK.amount, 1500, "1.5k shorthand converted to 1500");
   assertEqual(p2.date, "2026-12-05", "5 dec parsed cleanly without colliding with amount");
 
   const p3 = parseQuickExpenseInput("paid 5000 credit card bill", opts);

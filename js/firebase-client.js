@@ -468,7 +468,7 @@ export async function extractExpenseWithFirebaseAI({
   });
 
   const model = aiMod.getGenerativeModel(aiInstance, {
-    model: AI_CONFIG.model || "gemini-3.5-flash-lite",
+    model: AI_CONFIG.model || "gemini-2.5-flash-lite",
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema,
@@ -477,10 +477,17 @@ export async function extractExpenseWithFirebaseAI({
   });
 
   const prompt = [
-    `Parse expense from ${audioBase64 ? "audio" : "text"}. Today=${todayISO}, Currency=${currency}.`,
-    `Categories: ${categoryList.join(", ")}.`,
-    `Settlements: ${settlementCategories.length ? settlementCategories.join(", ") : "Credit Card Bills"}.`,
-    "Convert spoken numbers to digits; resolve today/yesterday/relative dates to YYYY-MM-DD (default today); credit card/cc -> credit_card else cash_bank; note=1-5 words; transcript=full phrase."
+    `You are an expense-entry parser. Extract one expense from the ${audioBase64 ? "audio" : "text"}.`,
+    `Context: Today=${todayISO}, Currency=${currency}.`,
+    `Allowed categories (pick exact match): ${categoryList.join(", ")}.`,
+    `Settlement categories (set isSettlement=true): ${settlementCategories.length ? settlementCategories.join(", ") : "Credit Card Bills"}.`,
+    "Rules:",
+    "- transcript: exact words spoken/typed (or empty string if inaudible).",
+    "- amount: numeric value only (convert spoken numbers like 'two hundred fifty' -> 250, '1.5k' -> 1500). Return null if no amount was stated; never invent an amount.",
+    "- date: YYYY-MM-DD. Resolve 'today', 'yesterday', 'day before yesterday', or weekday/month names relative to Today. Default to Today if no date mentioned.",
+    "- paymentMethod: 'credit_card' if speaker mentions credit card / card / cc (unless paying a credit card bill itself), otherwise 'cash_bank' (cash, UPI, GPay, PhonePe, Paytm, debit, bank).",
+    "- category: choose the closest matching allowed category; use 'Credit Card Bills' when paying a card bill.",
+    "- note: concise 1-5 word description of the item/merchant (exclude amount, date, and payment method)."
   ].join("\n");
 
   const parts = [prompt];

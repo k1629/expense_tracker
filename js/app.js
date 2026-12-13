@@ -464,8 +464,10 @@ function applyParsedFields(parsed, sourceLabel = "Auto-filled") {
   if (parsed.note) summaryParts.push(`"${parsed.note}"`);
 
   if (summaryParts.length > 0) {
+    el.quickParseStatus.classList.remove("is-working", "is-error");
     showAlert(el.quickParseStatus, `${sourceLabel}: ${summaryParts.join(" · ")} — press Enter to save`);
   } else {
+    el.quickParseStatus.classList.remove("is-working", "is-error");
     showAlert(el.quickParseStatus, "");
   }
 }
@@ -1639,6 +1641,8 @@ function bindEvents() {
       el.quickVoiceBtn.disabled = true;
       el.quickVoiceBtn.classList.remove("is-listening");
       if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Analyzing…";
+      el.quickParseStatus.classList.add("is-working");
+      el.quickParseStatus.classList.remove("is-error");
       showAlert(el.quickParseStatus, "Analyzing voice with Firebase AI…");
       try {
         const base64 = await blobToBase64(blob);
@@ -1709,6 +1713,8 @@ function bindEvents() {
         });
         el.quickVoiceBtn.classList.add("is-listening");
         if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Stop";
+        el.quickParseStatus.classList.add("is-working");
+        el.quickParseStatus.classList.remove("is-error");
         showAlert(el.quickParseStatus, "Listening… tap Stop when done");
       } catch {
         activeCapture = null;
@@ -1720,6 +1726,8 @@ function bindEvents() {
     const refineTranscriptWithAiText = async (transcript) => {
       el.quickVoiceBtn.disabled = true;
       if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Refining…";
+      el.quickParseStatus.classList.add("is-working");
+      el.quickParseStatus.classList.remove("is-error");
       showAlert(el.quickParseStatus, "Refining with Firebase AI…");
       try {
         const categories = getAllCategories();
@@ -1733,7 +1741,8 @@ function bindEvents() {
         });
         applyParsedFields(aiResult, "Firebase AI");
       } catch {
-        // Keep local quick-parse result if AI refinement fails
+        // Re-apply local quick-parse result in green if AI refinement is unavailable
+        applyQuickParse(transcript);
       } finally {
         resetVoiceButton();
         if (el.quickAddInput) el.quickAddInput.blur();
@@ -1767,6 +1776,8 @@ function bindEvents() {
 
         el.quickVoiceBtn.classList.add("is-listening");
         if (el.quickVoiceLabel) el.quickVoiceLabel.textContent = "Stop";
+        el.quickParseStatus.classList.add("is-working");
+        el.quickParseStatus.classList.remove("is-error");
         showAlert(el.quickParseStatus, "Listening… speak naturally");
 
         recognition.onresult = (event) => {

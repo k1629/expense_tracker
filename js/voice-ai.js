@@ -40,8 +40,8 @@ export async function startVoiceCapture({ maxDurationMs = 15000, onAutoStop } = 
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const chosenMime = pickSupportedMimeType();
   const recorderOptions = chosenMime
-    ? { mimeType: chosenMime, audioBitsPerSecond: 16000 }
-    : { audioBitsPerSecond: 16000 };
+    ? { mimeType: chosenMime, audioBitsPerSecond: 48000 }
+    : { audioBitsPerSecond: 48000 };
   let recorder;
   try {
     recorder = new window.MediaRecorder(stream, recorderOptions);

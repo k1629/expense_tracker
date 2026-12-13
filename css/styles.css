@@ -1882,9 +1882,27 @@ dialog.modal--lg {
 }
 
 .quick-parse-status {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #047857;
+}
+
+.quick-parse-status.is-working {
+  color: var(--text-muted);
+}
+
+.quick-parse-status.is-error {
+  color: var(--danger);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .quick-parse-status {
+    color: #34d399;
+  }
+}
+
+:root[data-theme="dark"] .quick-parse-status {
+  color: #34d399;
 }
 
 .field-label-row {

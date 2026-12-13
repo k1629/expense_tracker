@@ -65,6 +65,58 @@ const CATEGORY_KEYWORDS = {
   ]
 };
 
+const SPOKEN_UNITS = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19
+};
+
+const SPOKEN_TENS = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90
+};
+
+const SPOKEN_SCALES = {
+  hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000
+};
+
+/**
+ * Converts spoken English number phrases (e.g. "two hundred fifty", "1.5k") into digits
+ * so local NLP fallback handles voice transcripts accurately.
+ */
+function normalizeSpokenNumbers(text) {
+  let out = String(text || "").replace(/\b(\d+(?:\.\d+)?)\s*k\b/gi, (_, n) => String(Math.round(Number(n) * 1000)));
+  const wordRe = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and)(?:\s+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|and))*\b/gi;
+
+  out = out.replace(wordRe, (phrase) => {
+    const words = phrase.toLowerCase().split(/\s+/).filter((w) => w !== "and");
+    if (!words.length) return phrase;
+    let total = 0;
+    let current = 0;
+    let matchedAny = false;
+
+    for (const w of words) {
+      if (w in SPOKEN_UNITS) {
+        current += SPOKEN_UNITS[w];
+        matchedAny = true;
+      } else if (w in SPOKEN_TENS) {
+        current += SPOKEN_TENS[w];
+        matchedAny = true;
+      } else if (w === "hundred") {
+        current = (current || 1) * 100;
+        matchedAny = true;
+      } else if (w in SPOKEN_SCALES) {
+        total += (current || 1) * SPOKEN_SCALES[w];
+        current = 0;
+        matchedAny = true;
+      }
+    }
+    const value = total + current;
+    return matchedAny && value > 0 ? String(value) : phrase;
+  });
+
+  return out;
+}
+
 function shiftDays(isoDate, deltaDays) {
   const d = parseLocalISODate(isoDate);
   d.setDate(d.getDate() + deltaDays);
@@ -245,7 +297,7 @@ export function parseQuickExpenseInput(
 
   // 1. Extract date first so day numbers don't collide with amounts
   const dateResult = extractDateFromText(input, todayISO);
-  let working = dateResult.text;
+  let working = normalizeSpokenNumbers(dateResult.text);
 
   // 2. Match category before stripping payment-method words (so "credit card bill" matches)
   const category = matchCategory(working, categories);
